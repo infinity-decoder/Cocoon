@@ -101,7 +101,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   accentColor: '#10B981',
   themeMode: 'dark',
   backupSchedule: 'weekly',
-  isFirstTime: true
+  isFirstTime: true,
+  isBusinessModeEnabled: true
 };
 
 export const generateDummyTransactions = (): Transaction[] => {

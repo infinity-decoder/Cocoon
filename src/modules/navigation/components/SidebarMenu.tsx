@@ -125,61 +125,6 @@ export default function SidebarMenu({
 
               {/* Navigation Items List */}
               <div className="flex-1 overflow-y-auto p-4 space-y-2 scrollbar-none" style={{ backgroundColor: theme.background }}>
-                {/* Manage Business Workspace entry */}
-                {onOpenBusinessManagement && (
-                  <button
-                    onClick={() => {
-                      triggerHapticFeedback();
-                      onClose();
-                      onOpenBusinessManagement();
-                    }}
-                    className="w-full min-h-[48px] flex items-center justify-between p-3 rounded-2xl transition-all cursor-pointer group border active:scale-98"
-                    style={{
-                      backgroundColor: isBusinessMode ? `${theme.primary}18` : theme.surfaceMuted,
-                      borderColor: isBusinessMode ? `${theme.primary}40` : theme.borderSubtle,
-                      color: isBusinessMode ? theme.primary : theme.textPrimary
-                    }}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div 
-                        className="p-2.5 rounded-xl border group-hover:scale-105 transition-transform"
-                        style={{
-                          backgroundColor: `${theme.primary}20`,
-                          borderColor: `${theme.primary}30`,
-                          color: theme.primary
-                        }}
-                      >
-                        <Building2 size={16} />
-                      </div>
-                      <div className="flex flex-col text-left">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold" style={{ color: theme.textPrimary }}>Manage Business</span>
-                          {isBusinessMode && (
-                            <span 
-                              className="flex items-center gap-1 text-[8px] font-mono px-1.5 py-0.5 rounded-full border font-bold"
-                              style={{
-                                backgroundColor: `${theme.primary}20`,
-                                borderColor: `${theme.primary}40`,
-                                color: theme.primary
-                              }}
-                            >
-                              <span className="w-1 h-1 rounded-full" style={{ backgroundColor: theme.primary }} />
-                              Active
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[9px]" style={{ color: theme.textSecondary }}>
-                          {isBusinessMode ? `Active: ${activeWorkspaceName || 'Business'}` : 'Switch or create business profiles'}
-                        </span>
-                      </div>
-                    </div>
-                    {isBusinessMode ? (
-                      <div className="w-1.5 h-6 rounded-full" style={{ backgroundColor: theme.primary, boxShadow: `0 0 8px ${theme.primary}` }} />
-                    ) : (
-                      <ChevronRight size={14} style={{ color: theme.textMuted }} className="group-hover:translate-x-0.5 transition-transform" />
-                    )}
-                  </button>
-                )}
 
                 <button
                   onClick={() => {
@@ -384,7 +329,7 @@ export default function SidebarMenu({
                 >
                   <span className="flex items-center gap-2 font-mono text-[11px] tracking-wide">
                     <Sparkles size={14} style={{ color: theme.primary }} />
-                    About Author
+                    About Developer
                   </span>
                   <ChevronRight size={14} style={{ color: theme.textSecondary }} className="group-hover:translate-x-0.5 transition-transform" />
                 </button>

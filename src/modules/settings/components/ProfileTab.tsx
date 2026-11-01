@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { User, Mail, Phone, MapPin, DollarSign, Calendar, Camera, ArrowLeft, Check, Trash2, Save, Building2, ChevronDown, Sun, Moon, Laptop } from 'lucide-react';
+import { User, Mail, Phone, MapPin, Camera, ArrowLeft, Check, Trash2, Save, Building2, ChevronDown, Sun, Moon, Laptop, Plus } from 'lucide-react';
 import { motion } from 'motion/react';
 import { PREBUILT_THEMES, useTheme } from '../../../core/theme';
 import { AppSettings } from '../../../core/types';
@@ -27,6 +27,7 @@ interface ProfileTabProps {
   themePrimary: string;
   themeSecondary?: string;
   onOpenWorkspaceSelector?: () => void;
+  onOpenCreateBusiness?: () => void;
   activeWorkspaceName?: string;
   isBusinessMode?: boolean;
 }
@@ -45,6 +46,7 @@ export default function ProfileTab({
   themePrimary = '#E74425',
   themeSecondary = '#C67764',
   onOpenWorkspaceSelector,
+  onOpenCreateBusiness,
   activeWorkspaceName,
   isBusinessMode
 }: ProfileTabProps) {
@@ -63,16 +65,6 @@ export default function ProfileTab({
     settings.userAddress || localStorage.getItem('cocoon_user_address') || ''
   );
   const [savedFeedback, setSavedFeedback] = useState(false);
-
-  // Currency listings
-  const currencies = [
-    { symbol: '₨', code: 'PKR', name: 'Pakistani Rupee' },
-    { symbol: '$', code: 'USD', name: 'US Dollar' },
-    { symbol: '€', code: 'EUR', name: 'Euro' },
-    { symbol: '₹', code: 'INR', name: 'Indian Rupee' },
-    { symbol: '£', code: 'GBP', name: 'British Pound' },
-    { symbol: '¥', code: 'JPY', name: 'Japanese Yen' }
-  ];
 
   // Image upload base64 converter
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -145,7 +137,7 @@ export default function ProfileTab({
         )}
 
         {/* Workspace Switcher Button */}
-        {onOpenWorkspaceSelector ? (
+        {(settings.isBusinessModeEnabled !== false || isBusinessMode) && onOpenWorkspaceSelector ? (
           <button
             type="button"
             onClick={() => {
@@ -532,97 +524,91 @@ export default function ProfileTab({
         </div>
       </div>
 
-      {/* TILE CARD SETTINGS SLIDES */}
-      <div className="flex flex-col gap-2.5 text-left">
-        <span className="text-xs font-semibold tracking-wider uppercase px-1" style={{ color: theme.textSecondary }}>
-          App Customization
-        </span>
-
-        {/* Currency setting */}
+      {/* BUSINESS WORKSPACE & ADD BUSINESS FEATURE */}
+      {(settings.isBusinessModeEnabled !== false || isBusinessMode) && (
         <div 
-          className={`p-4 border flex items-center justify-between shadow-md ${themeRadius} transition-colors`} 
+          className={`p-4 border flex flex-col gap-3.5 shadow-md ${themeRadius} transition-colors text-left`}
           style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
         >
-          <div className="flex items-center gap-3">
-            <div 
-              className="p-2 rounded-xl border"
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div 
+                className="p-2 rounded-xl border"
+                style={{
+                  backgroundColor: `${theme.primary}18`,
+                  borderColor: `${theme.primary}35`,
+                  color: theme.primary
+                }}
+              >
+                <Building2 size={18} />
+              </div>
+              <div className="flex flex-col text-left">
+                <span className="text-sm font-bold" style={{ color: theme.textPrimary }}>
+                  Business Mode
+                </span>
+                <span className="text-[10px]" style={{ color: theme.textSecondary }}>
+                  Current: <strong style={{ color: theme.primary }}>{activeWorkspaceName || 'Personal Workspace'}</strong>
+                </span>
+              </div>
+            </div>
+
+            <span 
+              className="px-2 py-0.5 rounded-full text-[9px] font-bold border uppercase tracking-wider"
               style={{
                 backgroundColor: `${theme.primary}15`,
                 borderColor: `${theme.primary}30`,
                 color: theme.primary
               }}
             >
-              <DollarSign size={16} />
-            </div>
-            <div className="flex flex-col text-left">
-              <span className="text-sm font-bold" style={{ color: theme.textPrimary }}>Preferred Currency</span>
-              <span className="text-[10px]" style={{ color: theme.textSecondary }}>Local numerical formats</span>
-            </div>
+              Active
+            </span>
           </div>
-          <select
-            value={settings.currencyCode || 'PKR'}
-            onChange={(e) => {
-              const selected = currencies.find(c => c.code === e.target.value);
-              if (selected) {
-                onChangeSettings({
-                  currencySymbol: selected.symbol,
-                  currencyCode: selected.code
-                });
-                triggerHapticFeedback();
-              }
-            }}
-            className="border text-xs rounded-xl p-2 font-bold outline-none cursor-pointer max-w-[140px] truncate"
-            style={{
-              backgroundColor: theme.inputBg,
-              borderColor: theme.inputBorder,
-              color: theme.textPrimary
-            }}
-          >
-            {currencies.map(c => (
-              <option key={c.code} value={c.code}>{c.name} ({c.symbol})</option>
-            ))}
-          </select>
-        </div>
 
-        {/* First Day of Week */}
-        <div 
-          className={`p-4 border flex items-center justify-between shadow-md ${themeRadius} transition-colors`} 
-          style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
-        >
-          <div className="flex items-center gap-3">
-            <div 
-              className="p-2 rounded-xl border"
+          <p className="text-[11px] leading-relaxed" style={{ color: theme.textSecondary }}>
+            Manage multiple businesses, parties, purchases, sales, and automated ledgers under separate workspaces.
+          </p>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHapticFeedback();
+                if (onOpenCreateBusiness) {
+                  onOpenCreateBusiness();
+                } else if (onOpenWorkspaceSelector) {
+                  onOpenWorkspaceSelector();
+                }
+              }}
+              className="py-2.5 px-3 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer transition-all active:scale-95 shadow-sm"
               style={{
-                backgroundColor: `${theme.secondary || theme.primary}15`,
-                borderColor: `${theme.secondary || theme.primary}30`,
-                color: theme.secondary || theme.primary
+                backgroundColor: theme.primary,
+                borderColor: theme.primary,
+                color: '#FFFFFF'
               }}
             >
-              <Calendar size={16} />
-            </div>
-            <div className="flex flex-col text-left">
-              <span className="text-sm font-bold" style={{ color: theme.textPrimary }}>First Day of Week</span>
-              <span className="text-[10px]" style={{ color: theme.textSecondary }}>Starts calendar segments</span>
-            </div>
+              <Plus size={15} />
+              <span>Add Business</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHapticFeedback();
+                onOpenWorkspaceSelector?.();
+              }}
+              className="py-2.5 px-3 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer transition-all active:scale-95 shadow-sm"
+              style={{
+                backgroundColor: theme.surfaceMuted,
+                borderColor: theme.borderSubtle,
+                color: theme.textPrimary
+              }}
+            >
+              <Building2 size={14} style={{ color: theme.primary }} />
+              <span>Switch Workspace</span>
+            </button>
           </div>
-          <select
-            value={settings.firstDayOfWeek}
-            onChange={(e) => {
-              onChangeSettings({ firstDayOfWeek: e.target.value as 'monday' | 'sunday' });
-              triggerHapticFeedback();
-            }}
-            className="border text-xs rounded-xl p-2 font-bold outline-none cursor-pointer"
-            style={{
-              backgroundColor: theme.inputBg,
-              borderColor: theme.inputBorder,
-              color: theme.textPrimary
-            }}
-          >
-            <option value="monday">Monday</option>
-            <option value="sunday">Sunday</option>
-          </select>
         </div>
-      </div>
+      )}
     </div>
   );
 }

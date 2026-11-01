@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, Globe, Briefcase, LifeBuoy, Send, Twitter, 
   MessageSquare, Facebook, Instagram, Linkedin, Youtube, 
-  ExternalLink, Terminal, Copy, Check, Sparkles, Heart
+  ExternalLink, Copy, Check, Sparkles, Github, Quote
 } from 'lucide-react';
 import { AppTheme } from '../../../core/theme';
 import { triggerHapticFeedback } from '../../../core/utils/haptics';
@@ -28,7 +28,7 @@ interface AuthorLink {
   badge?: string;
 }
 
-const AUTHOR_LINKS: AuthorLink[] = [
+const OFFICIAL_LINKS: AuthorLink[] = [
   {
     title: 'Official Website',
     subtitle: 'infinitydecoder.com',
@@ -38,7 +38,7 @@ const AUTHOR_LINKS: AuthorLink[] = [
     badge: 'Main'
   },
   {
-    title: 'Portfolio & Works',
+    title: 'Portfolio',
     subtitle: 'profile.infinitydecoder.com',
     url: 'https://profile.infinitydecoder.com/',
     icon: Briefcase,
@@ -46,12 +46,40 @@ const AUTHOR_LINKS: AuthorLink[] = [
     badge: 'Showcase'
   },
   {
-    title: 'Support Portal',
-    subtitle: 'support.infinitydecoder.com',
-    url: 'https://support.infinitydecoder.com/',
-    icon: LifeBuoy,
-    accentColor: '#10B981',
-    badge: '24/7'
+    title: 'GitHub',
+    subtitle: 'github.com/infinity-decoder',
+    url: 'https://github.com/infinity-decoder',
+    icon: Github,
+    accentColor: '#24292E',
+    badge: 'Code'
+  },
+  {
+    title: 'Facebook Page',
+    subtitle: 'infinitydecoder.org',
+    url: 'https://www.facebook.com/infinitydecoder.org',
+    icon: Facebook,
+    accentColor: '#1877F2'
+  },
+  {
+    title: 'LinkedIn',
+    subtitle: 'company/infinitydecoder',
+    url: 'https://www.linkedin.com/company/infinitydecoder',
+    icon: Linkedin,
+    accentColor: '#0A66C2'
+  },
+  {
+    title: 'YouTube Channel',
+    subtitle: '@infinity-decoder',
+    url: 'https://www.youtube.com/@infinity-decoder',
+    icon: Youtube,
+    accentColor: '#FF0000'
+  },
+  {
+    title: 'Instagram',
+    subtitle: '@infinitydecoder_',
+    url: 'https://www.instagram.com/infinitydecoder_/',
+    icon: Instagram,
+    accentColor: '#E1306C'
   },
   {
     title: 'Telegram Channel',
@@ -75,32 +103,11 @@ const AUTHOR_LINKS: AuthorLink[] = [
     accentColor: '#25D366'
   },
   {
-    title: 'LinkedIn Showcase',
-    subtitle: 'infinity-decoder',
-    url: 'https://www.linkedin.com/showcase/infinity-decoder/',
-    icon: Linkedin,
-    accentColor: '#0A66C2'
-  },
-  {
-    title: 'YouTube Channel',
-    subtitle: '@decoderinfinity',
-    url: 'https://www.youtube.com/@decoderinfinity',
-    icon: Youtube,
-    accentColor: '#FF0000'
-  },
-  {
-    title: 'Facebook Page',
-    subtitle: 'DecoderInfinity',
-    url: 'https://www.facebook.com/DecoderInfinity/',
-    icon: Facebook,
-    accentColor: '#1877F2'
-  },
-  {
-    title: 'Instagram',
-    subtitle: '@decoderinfinity',
-    url: 'https://www.instagram.com/decoderinfinity/',
-    icon: Instagram,
-    accentColor: '#E1306C'
+    title: 'Support Portal',
+    subtitle: 'support.infinitydecoder.com',
+    url: 'https://support.infinitydecoder.com/',
+    icon: LifeBuoy,
+    accentColor: '#10B981'
   }
 ];
 
@@ -169,7 +176,7 @@ export default function AboutAuthorModal({ isOpen, onClose, theme }: AboutAuthor
                 <Sparkles size={14} style={{ color: theme.primary }} />
               </span>
               <span className="text-[11px] font-mono tracking-widest font-black uppercase" style={{ color: theme.primary }}>
-                Creator & Architect
+                About Developer
               </span>
             </div>
 
@@ -224,31 +231,28 @@ export default function AboutAuthorModal({ isOpen, onClose, theme }: AboutAuthor
                 INFINITY DECODER
               </h2>
 
-              {/* Required Bio (without writing the word "bio") */}
+              {/* Proper Quotation (No emojis before or after) */}
               <div 
-                className="mt-2.5 px-3.5 py-2 rounded-xl border flex items-center gap-2 max-w-sm"
+                className="mt-3 px-4 py-3 rounded-2xl border flex items-center gap-3 relative overflow-hidden w-full max-w-sm"
                 style={{
                   backgroundColor: theme.surfaceMuted,
                   borderColor: theme.borderSubtle
                 }}
               >
-                <Terminal size={14} className="shrink-0" style={{ color: theme.primary }} />
-                <p className="text-xs font-mono font-semibold tracking-tight text-left leading-relaxed" style={{ color: theme.textPrimary }}>
-                  Terminal is my battleground &amp; Code flows in my DNA.🧬
+                <Quote size={18} className="shrink-0 opacity-50 -mt-1" style={{ color: theme.primary }} />
+                <p 
+                  className="text-xs italic font-serif tracking-normal text-left leading-relaxed select-text font-medium"
+                  style={{ color: theme.textPrimary }}
+                >
+                  &ldquo;Terminal is my battleground &amp; Code flows in my DNA.&rdquo;
                 </p>
-              </div>
-
-              {/* Sub-badge: Software Architect */}
-              <div className="flex items-center gap-1.5 mt-3 text-[10px] font-mono" style={{ color: theme.textSecondary }}>
-                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: theme.primary }} />
-                <span>Lead Software Engineer &amp; Designer</span>
               </div>
             </div>
 
-            {/* Links Section Header */}
+            {/* Links Section Header: Just Official Links, no count, no communities */}
             <div className="flex items-center justify-between pt-1">
               <span className="text-[11px] font-mono uppercase tracking-wider font-bold" style={{ color: theme.textSecondary }}>
-                Official Links &amp; Communities ({AUTHOR_LINKS.length})
+                Official Links
               </span>
               <span className="text-[10px] font-mono" style={{ color: theme.textMuted }}>
                 Tap to visit
@@ -257,7 +261,7 @@ export default function AboutAuthorModal({ isOpen, onClose, theme }: AboutAuthor
 
             {/* List of Platform Links */}
             <div className="space-y-2">
-              {AUTHOR_LINKS.map((link) => {
+              {OFFICIAL_LINKS.map((link) => {
                 const IconComponent = link.icon;
                 const isCopied = copiedUrl === link.url;
 
@@ -342,18 +346,16 @@ export default function AboutAuthorModal({ isOpen, onClose, theme }: AboutAuthor
             </div>
           </div>
 
-          {/* Footer Note */}
+          {/* Footer: Exactly ©️INFINITY DECODER™️ */}
           <div 
-            className="px-5 py-3 border-t flex items-center justify-center gap-1 text-[11px] font-mono shrink-0 z-10"
+            className="px-5 py-3 border-t text-center text-xs font-mono font-bold tracking-wider shrink-0 z-10 select-text"
             style={{ 
               backgroundColor: theme.surfaceMuted, 
               borderColor: theme.borderSubtle,
               color: theme.textSecondary 
             }}
           >
-            <span>Crafted with</span>
-            <Heart size={12} className="text-red-500 fill-red-500 inline mx-0.5" />
-            <span>for Cocoon Finance</span>
+            ©️INFINITY DECODER™️
           </div>
         </motion.div>
       </div>

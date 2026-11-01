@@ -266,6 +266,7 @@ function AppContent() {
                   themeRadius={app.activeTheme.radius}
                   themePrimary={app.activeTheme.primary}
                   onOpenWorkspaceSelector={() => ws.setIsWorkspaceSelectorOpen(true)}
+                  onOpenCreateBusiness={() => ws.setIsCreateBusinessOpen(true)}
                   activeWorkspaceName={ws.currentWorkspace.name}
                   isBusinessMode={ws.isBusinessMode}
                 />

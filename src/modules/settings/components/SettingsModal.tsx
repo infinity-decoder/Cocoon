@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, ArrowLeft, Key, Shield, Trash2, Download, Upload, 
   ShieldCheck, Check, ShieldAlert, SlidersHorizontal, Lock, Unlock,
-  AlertTriangle, RefreshCw, Clock, CheckCircle2
+  AlertTriangle, RefreshCw, Clock, CheckCircle2, Building2, DollarSign, Calendar
 } from 'lucide-react';
 import { AppSettings } from '../../../core/types';
 import { triggerHapticFeedback } from '../../../core/utils/haptics';
@@ -28,6 +28,15 @@ interface SettingsModalProps {
   themeBorder: string;
   themeRadius: string;
 }
+
+const CURRENCIES = [
+  { symbol: '₨', code: 'PKR', name: 'Pakistani Rupee' },
+  { symbol: '$', code: 'USD', name: 'US Dollar' },
+  { symbol: '€', code: 'EUR', name: 'Euro' },
+  { symbol: '₹', code: 'INR', name: 'Indian Rupee' },
+  { symbol: '£', code: 'GBP', name: 'British Pound' },
+  { symbol: '¥', code: 'JPY', name: 'Japanese Yen' }
+];
 
 export default function SettingsModal({
   isOpen,
@@ -304,7 +313,140 @@ export default function SettingsModal({
           </div>
         </div>
 
-        {/* 2. Versioned Database Backup & Restore Operations */}
+        {/* 2. Workspace & App Customization Settings */}
+        <div 
+          className={`p-4 border flex flex-col gap-3.5 shadow-md ${themeRadius}`} 
+          style={{ backgroundColor: theme.surfaceMuted, borderColor: theme.borderSubtle }}
+        >
+          {/* Activate Business Mode Toggle */}
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div 
+                className="p-2 border rounded-xl"
+                style={{
+                  backgroundColor: `${theme.primary}18`,
+                  borderColor: `${theme.primary}35`,
+                  color: theme.primary
+                }}
+              >
+                <Building2 size={16} />
+              </div>
+              <div className="flex flex-col text-left">
+                <span className="text-sm font-bold" style={{ color: theme.textPrimary }}>Activate Business Mode</span>
+                <span className="text-[10px]" style={{ color: theme.textSecondary }}>Enable multi-business workspaces & ledger on profile</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.isBusinessModeEnabled !== false}
+              onClick={() => {
+                triggerHapticFeedback();
+                const nextVal = !(settings.isBusinessModeEnabled !== false);
+                onChangeSettings({ isBusinessModeEnabled: nextVal });
+                localStorage.setItem('cocoon_business_mode_enabled', nextVal.toString());
+              }}
+              className="relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0"
+              style={{
+                backgroundColor: (settings.isBusinessModeEnabled !== false) ? theme.primary : theme.borderSubtle
+              }}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                  (settings.isBusinessModeEnabled !== false) ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="border-t my-0.5" style={{ borderColor: theme.borderSubtle }} />
+
+          {/* Preferred Currency */}
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div 
+                className="p-2 border rounded-xl"
+                style={{
+                  backgroundColor: `${theme.primary}15`,
+                  borderColor: `${theme.primary}30`,
+                  color: theme.primary
+                }}
+              >
+                <DollarSign size={16} />
+              </div>
+              <div className="flex flex-col text-left">
+                <span className="text-sm font-bold" style={{ color: theme.textPrimary }}>Preferred Currency</span>
+                <span className="text-[10px]" style={{ color: theme.textSecondary }}>Local financial symbol & format</span>
+              </div>
+            </div>
+
+            <select
+              value={settings.currencyCode || 'PKR'}
+              onChange={(e) => {
+                const selected = CURRENCIES.find(c => c.code === e.target.value);
+                if (selected) {
+                  onChangeSettings({
+                    currencySymbol: selected.symbol,
+                    currencyCode: selected.code
+                  });
+                  triggerHapticFeedback();
+                }
+              }}
+              className="border text-xs rounded-xl p-2 font-bold outline-none cursor-pointer max-w-[140px] truncate"
+              style={{
+                backgroundColor: theme.inputBg,
+                borderColor: theme.inputBorder,
+                color: theme.textPrimary
+              }}
+            >
+              {CURRENCIES.map(c => (
+                <option key={c.code} value={c.code}>{c.name} ({c.symbol})</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="border-t my-0.5" style={{ borderColor: theme.borderSubtle }} />
+
+          {/* First Day of Week */}
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div 
+                className="p-2 border rounded-xl"
+                style={{
+                  backgroundColor: `${theme.secondary || theme.primary}15`,
+                  borderColor: `${theme.secondary || theme.primary}30`,
+                  color: theme.secondary || theme.primary
+                }}
+              >
+                <Calendar size={16} />
+              </div>
+              <div className="flex flex-col text-left">
+                <span className="text-sm font-bold" style={{ color: theme.textPrimary }}>First Day of Week</span>
+                <span className="text-[10px]" style={{ color: theme.textSecondary }}>Starts calendar segments</span>
+              </div>
+            </div>
+
+            <select
+              value={settings.firstDayOfWeek || 'monday'}
+              onChange={(e) => {
+                onChangeSettings({ firstDayOfWeek: e.target.value as 'monday' | 'sunday' });
+                triggerHapticFeedback();
+              }}
+              className="border text-xs rounded-xl p-2 font-bold outline-none cursor-pointer"
+              style={{
+                backgroundColor: theme.inputBg,
+                borderColor: theme.inputBorder,
+                color: theme.textPrimary
+              }}
+            >
+              <option value="monday">Monday</option>
+              <option value="sunday">Sunday</option>
+            </select>
+          </div>
+        </div>
+
+        {/* 3. Versioned Database Backup & Restore Operations */}
         <div 
           className={`p-4 border flex flex-col gap-3 shadow-md ${themeRadius}`} 
           style={{ backgroundColor: theme.surfaceMuted, borderColor: theme.borderSubtle }}

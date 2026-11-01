@@ -92,6 +92,7 @@ export interface AppSettings {
   autoBackupChangeThreshold?: number;
   unsavedChangeCount?: number;
   isFirstTime: boolean;
+  isBusinessModeEnabled?: boolean; // Controls visibility of business management tools on profile
   vaultPassword?: string; // Persistent passcode for savings vault
   userName?: string;
   userEmail?: string;
