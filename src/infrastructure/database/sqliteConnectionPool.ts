@@ -14,6 +14,7 @@ import { keyManagementService } from '../../core/security/keyManagementService';
  */
 class CapacitorSqliteConnectionAdapter implements DatabaseConnection {
   private db: SQLiteDBConnection;
+  private transactionDepth: number = 0;
 
   constructor(db: SQLiteDBConnection) {
     this.db = db;
@@ -24,10 +25,17 @@ class CapacitorSqliteConnectionAdapter implements DatabaseConnection {
     if (!openRes.result) {
       await this.db.open();
     }
-    await this.db.execute('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+    // PRAGMAs must be executed without an enclosing transaction (transaction: false)
+    // because SQLite raises an error if PRAGMA journal_mode is invoked inside a transaction.
+    try {
+      await this.db.execute('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;', false);
+    } catch (pragmaErr) {
+      console.warn('Initial PRAGMA execution notice:', pragmaErr);
+    }
   }
 
   async close(): Promise<void> {
+    this.transactionDepth = 0;
     const openRes = await this.db.isDBOpen();
     if (openRes.result) {
       await this.db.close();
@@ -39,12 +47,34 @@ class CapacitorSqliteConnectionAdapter implements DatabaseConnection {
     return !!res.result;
   }
 
+  async isTransactionActive(): Promise<boolean> {
+    if (this.transactionDepth > 0) {
+      return true;
+    }
+    try {
+      const res = await this.db.isTransactionActive();
+      return !!res.result;
+    } catch {
+      return false;
+    }
+  }
+
   async execute(statements: string): Promise<void> {
-    await this.db.execute(statements);
+    // In @capacitor-community/sqlite, execute defaults transaction to true.
+    // If a transaction is already active (such as during migration execution or
+    // within an executeTransaction block), calling execute with transaction = true
+    // causes the Android SQLite driver to call beginTransaction() again, throwing:
+    // "Failed in beginTransactionAlready in transaction. Transaction was rolled"
+    // By querying whether a transaction is active and passing !inTx,
+    // we ensure the SQL executes within the ongoing transaction safely.
+    const inTx = await this.isTransactionActive();
+    await this.db.execute(statements, !inTx);
   }
 
   async run(statement: string, values?: any[]): Promise<RunResult> {
-    const res = await this.db.run(statement, values ?? []);
+    const inTx = await this.isTransactionActive();
+    // Same fix for run(): pass false when a transaction is already active.
+    const res = await this.db.run(statement, values ?? [], !inTx);
     return {
       changes: res.changes?.changes,
       lastId: res.changes?.lastId
@@ -57,40 +87,71 @@ class CapacitorSqliteConnectionAdapter implements DatabaseConnection {
   }
 
   async beginTransaction(): Promise<void> {
-    await this.db.beginTransaction();
+    if (this.transactionDepth > 0) {
+      this.transactionDepth++;
+      return;
+    }
+    const inTx = await this.isTransactionActive();
+    if (!inTx) {
+      await this.db.beginTransaction();
+    }
+    this.transactionDepth++;
   }
 
   async commitTransaction(): Promise<void> {
-    await this.db.commitTransaction();
+    if (this.transactionDepth > 1) {
+      this.transactionDepth--;
+      return;
+    }
+    this.transactionDepth = 0;
+    try {
+      const inTx = await this.isTransactionActive();
+      if (inTx) {
+        await this.db.commitTransaction();
+      }
+    } catch (commitErr) {
+      console.warn('Commit transaction notice:', commitErr);
+    }
   }
 
   async rollbackTransaction(): Promise<void> {
-    await this.db.rollbackTransaction();
-  }
-
-  async isTransactionActive(): Promise<boolean> {
-    const res = await this.db.isTransactionActive();
-    return !!res.result;
+    this.transactionDepth = 0;
+    try {
+      const inTx = await this.isTransactionActive();
+      if (inTx) {
+        await this.db.rollbackTransaction();
+      }
+    } catch (rollbackErr) {
+      console.warn('Rollback transaction notice:', rollbackErr);
+    }
   }
 
   async executeTransaction<T>(action: (conn: DatabaseConnection) => Promise<T>): Promise<T> {
     const alreadyActive = await this.isTransactionActive();
     if (alreadyActive) {
-      return await action(this);
+      this.transactionDepth++;
+      try {
+        return await action(this);
+      } finally {
+        this.transactionDepth = Math.max(0, this.transactionDepth - 1);
+      }
     }
 
-    await this.beginTransaction();
+    this.transactionDepth++;
+    await this.db.beginTransaction();
     try {
       const result = await action(this);
-      await this.commitTransaction();
+      await this.db.commitTransaction();
       return result;
     } catch (err) {
       try {
-        await this.rollbackTransaction();
+        await this.db.rollbackTransaction();
       } catch (rollbackErr) {
         console.error('Error during transaction rollback:', rollbackErr);
       }
       throw err;
+    } finally {
+      this.transactionDepth = Math.max(0, this.transactionDepth - 1);
     }
   }
 }

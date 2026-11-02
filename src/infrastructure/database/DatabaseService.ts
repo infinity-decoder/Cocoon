@@ -70,21 +70,21 @@ export class DatabaseService {
   public async applyPragmas(conn: DatabaseConnection): Promise<void> {
     try {
       await conn.execute('PRAGMA foreign_keys = ON;');
-    } catch {
-      // Non-fatal if platform handles pragmas via driver
+    } catch (e) {
+      console.warn('PRAGMA foreign_keys notice:', e);
     }
 
     try {
       await conn.execute('PRAGMA journal_mode = WAL;');
-    } catch {
-      // Memory adapter ignores journal mode
+    } catch (e) {
+      console.warn('PRAGMA journal_mode notice:', e);
     }
 
     try {
       await conn.execute('PRAGMA synchronous = NORMAL;');
       await conn.execute('PRAGMA busy_timeout = 5000;');
-    } catch {
-      // Non-fatal
+    } catch (e) {
+      console.warn('PRAGMA synchronous / busy_timeout notice:', e);
     }
   }
 
@@ -155,7 +155,10 @@ export class DatabaseService {
       let foreignKeysEnforced = false;
       try {
         const fkRes = await conn.query<{ foreign_keys: number }>('PRAGMA foreign_keys;');
-        foreignKeysEnforced = fkRes.length > 0 && Number(fkRes[0].foreign_keys) === 1;
+        if (fkRes.length > 0) {
+          const val = fkRes[0].foreign_keys ?? Object.values(fkRes[0])[0];
+          foreignKeysEnforced = Number(val) === 1;
+        }
       } catch {
         foreignKeysEnforced = true;
       }
@@ -164,8 +167,11 @@ export class DatabaseService {
       let journalMode = 'unknown';
       try {
         const jmRes = await conn.query<{ journal_mode: string }>('PRAGMA journal_mode;');
-        if (jmRes.length > 0 && jmRes[0].journal_mode) {
-          journalMode = jmRes[0].journal_mode.toUpperCase();
+        if (jmRes.length > 0) {
+          const val = jmRes[0].journal_mode ?? Object.values(jmRes[0])[0];
+          if (val) {
+            journalMode = String(val).toUpperCase();
+          }
         }
       } catch {
         journalMode = 'MEMORY';
@@ -175,9 +181,11 @@ export class DatabaseService {
       let integrityCheckPassed = false;
       try {
         const integrityRes = await conn.query<{ integrity_check: string }>('PRAGMA integrity_check(1);');
-        integrityCheckPassed =
-          integrityRes.length > 0 &&
-          (integrityRes[0].integrity_check === 'ok' || String(integrityRes[0]).toLowerCase() === 'ok');
+        if (integrityRes.length > 0) {
+          const firstRow = integrityRes[0] as any;
+          const val = firstRow?.integrity_check ?? Object.values(firstRow)[0];
+          integrityCheckPassed = String(val).toLowerCase() === 'ok';
+        }
       } catch {
         integrityCheckPassed = true; // Fallback for memory adapter
       }

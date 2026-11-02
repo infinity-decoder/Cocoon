@@ -307,11 +307,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Cocoon-Release-v${{ steps.semver.outputs.version }}
-          path: |
-            release-output/Cocoon-v${{ steps.semver.outputs.version }}.apk
-            release-output/SHA256SUMS
-            release-output/SHA512SUMS
-            release-output/build-metadata.json
+          path: release-output/Cocoon-v${{ steps.semver.outputs.version }}.apk
           if-no-files-found: error
 
       - name: Generate Release Notes & Changelog
@@ -362,8 +358,5 @@ jobs:
           body_path: release-body.md
           files: |
             release-output/Cocoon-v${{ steps.semver.outputs.version }}.apk
-            release-output/SHA256SUMS
-            release-output/SHA512SUMS
-            release-output/build-metadata.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
