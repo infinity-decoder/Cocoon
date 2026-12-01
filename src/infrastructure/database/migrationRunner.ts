@@ -81,6 +81,58 @@ export async function runZeroLossMigration(
     };
   }
 
+  // 2b. Over-the-top upgrade safety check:
+  // If SQLite already contains persisted user records (e.g., after app reinstall/update or WebView cache reset)
+  // and we are not forcing a localStorage re-import, treat SQLite as authoritative and never overwrite or reject it.
+  if (!options?.force) {
+    try {
+      const existingCounts = await getDatabaseRecordCounts(conn);
+
+      let existingSettingsCount = 0;
+      try {
+        const settingsRows = await conn.query<{ count: number }>('SELECT count(*) as count FROM app_settings');
+        existingSettingsCount = Number(settingsRows[0]?.count ?? 0);
+      } catch {
+        existingSettingsCount = 0;
+      }
+
+      let existingWorkspacesCount = 0;
+      try {
+        const wsRows = await conn.query<{ count: number }>('SELECT count(*) as count FROM workspaces');
+        existingWorkspacesCount = Number(wsRows[0]?.count ?? 0);
+      } catch {
+        existingWorkspacesCount = 0;
+      }
+
+      const hasAuthoritativeSqliteData =
+        existingCounts.transactions > 0 ||
+        existingCounts.budgets > 0 ||
+        existingCounts.reminders > 0 ||
+        existingCounts.savingsGoals > 1 ||
+        existingSettingsCount > 0 ||
+        existingWorkspacesCount > 1;
+
+      if (hasAuthoritativeSqliteData) {
+        const now = new Date().toISOString();
+        await conn.run(
+          'INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
+          [MIGRATION_VERSION_1, MIGRATION_NAME_V1, now]
+        );
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(STORAGE_CUTOVER_KEY, 'sqlite');
+          localStorage.setItem(SQLITE_MIGRATED_KEY, 'true');
+        }
+        return {
+          success: true,
+          alreadyMigrated: true,
+          recordsMigrated: 0
+        };
+      }
+    } catch (probeErr) {
+      console.warn('SQLite upgrade probe notice:', probeErr);
+    }
+  }
+
   // 3. Extract source data from localStorage (or legacy store)
   let sourceState: AppState;
   try {

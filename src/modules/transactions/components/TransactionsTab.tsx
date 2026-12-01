@@ -27,6 +27,7 @@ interface TransactionsTabProps {
   currencySymbol: string;
   onDeleteTransaction: (id: string) => void;
   onEditTransaction: (id: string, updatedData: Partial<Transaction>) => void;
+  onStartEditTransaction?: (transaction: Transaction) => void;
   onAddNotification?: (title: string, message: string, type: NotificationType) => void;
   onBack?: () => void;
   userProfile?: {
@@ -54,6 +55,7 @@ export default function TransactionsTab({
   currencySymbol,
   onDeleteTransaction,
   onEditTransaction,
+  onStartEditTransaction,
   onAddNotification,
   onBack,
   userProfile,
@@ -980,6 +982,10 @@ export default function TransactionsTab({
                         e.stopPropagation();
                         triggerHapticFeedback();
                         setSwipedTx(null);
+                        if (onStartEditTransaction && (tx.type === 'expense' || tx.type === 'income')) {
+                          onStartEditTransaction(tx);
+                          return;
+                        }
                         setEditingTx(tx);
                         setEditNote(tx.note);
                         setEditAmount(tx.amount.toString());

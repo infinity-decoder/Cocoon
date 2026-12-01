@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AlertTriangle } from 'lucide-react';
 
@@ -46,6 +47,25 @@ import { DEFAULT_PERSONAL_WORKSPACE_ID } from './infrastructure/database/migrati
 function AppContent() {
   const app = useAppState();
   const ws = useWorkspace();
+
+  const businessFeatureEnabled = app.state.settings.isBusinessModeEnabled !== false;
+  const activeBusinessMode = businessFeatureEnabled && ws.isBusinessMode;
+
+  const prevLockedRef = useRef(app.isLocked);
+  useEffect(() => {
+    if (prevLockedRef.current && !app.isLocked) {
+      ws.refreshWorkspaces();
+    }
+    prevLockedRef.current = app.isLocked;
+  }, [app.isLocked, ws.refreshWorkspaces]);
+
+  useEffect(() => {
+    if (!businessFeatureEnabled && ws.activeWorkspaceId !== DEFAULT_PERSONAL_WORKSPACE_ID) {
+      localStorage.setItem('cocoon_business_mode_enabled', 'false');
+      localStorage.setItem('cocoon_active_workspace_id', DEFAULT_PERSONAL_WORKSPACE_ID);
+      ws.switchWorkspace(DEFAULT_PERSONAL_WORKSPACE_ID);
+    }
+  }, [businessFeatureEnabled, ws.activeWorkspaceId, ws.switchWorkspace]);
 
   return (
     <div 
@@ -113,7 +133,10 @@ function AppContent() {
         <TopBar
           theme={app.activeTheme}
           hasUnreadNotifications={app.notifications.some(n => n.unread)}
-          onHomeClick={() => app.setActiveTab(0)}
+          onHomeClick={() => {
+            app.clearEditTransaction();
+            app.setActiveTab(0);
+          }}
           onToggleNotifications={() => app.setIsNotificationsOpen(prev => !prev)}
           onOpenSidebar={() => app.setIsSidebarOpen(true)}
         />
@@ -122,7 +145,7 @@ function AppContent() {
         <div className="flex-1 overflow-y-auto overflow-x-hidden px-4.5 pt-4 pb-28 scrollbar-none flex flex-col gap-5">
           <AnimatePresence mode="wait">
             {app.activeTab === 0 && (
-              ws.isBusinessMode ? (
+              activeBusinessMode ? (
                 <motion.div
                   key={`biz-tab-${ws.currentWorkspace.id}`}
                   initial={{ opacity: 0, y: 10 }}
@@ -190,6 +213,7 @@ function AppContent() {
                   currencySymbol={app.state.settings.currencySymbol}
                   onDeleteTransaction={app.handleDeleteTransaction}
                   onEditTransaction={app.handleEditTransaction}
+                  onStartEditTransaction={(tx) => app.startEditTransaction(tx, 1)}
                   onAddNotification={app.addNotification}
                   onBack={() => {
                     triggerHapticFeedback();
@@ -268,7 +292,9 @@ function AppContent() {
                   onOpenWorkspaceSelector={() => ws.setIsWorkspaceSelectorOpen(true)}
                   onOpenCreateBusiness={() => ws.setIsCreateBusinessOpen(true)}
                   activeWorkspaceName={ws.currentWorkspace.name}
-                  isBusinessMode={ws.isBusinessMode}
+                  isBusinessMode={activeBusinessMode}
+                  currentWorkspace={ws.currentWorkspace}
+                  onUpdateBusiness={ws.updateBusiness}
                 />
               </motion.div>
             )}
@@ -290,6 +316,7 @@ function AppContent() {
                   themePrimary={app.activeTheme.primary}
                   onDeleteTransaction={app.handleDeleteTransaction}
                   onEditTransaction={app.handleEditTransaction}
+                  onStartEditTransaction={(tx) => app.startEditTransaction(tx, 4)}
                   onBack={() => {
                     triggerHapticFeedback();
                     app.setActiveTab(0);
@@ -327,7 +354,7 @@ function AppContent() {
 
             {app.activeTab === 6 && (
               <motion.div
-                key="add-expense-tab"
+                key={`expense-tab-${app.editingTransaction?.type === 'expense' ? app.editingTransaction.id : 'new'}`}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
@@ -336,13 +363,19 @@ function AppContent() {
                   isOpen={true}
                   isInline={true}
                   type="expense"
+                  initialTransaction={app.editingTransaction?.type === 'expense' ? app.editingTransaction : null}
                   onClose={() => {
                     triggerHapticFeedback();
-                    app.setActiveTab(0);
+                    app.cancelEditTransaction();
                   }}
                   onSave={(data) => {
-                    app.handleAddTransaction(data);
-                    app.setActiveTab(0);
+                    if (app.editingTransaction?.type === 'expense') {
+                      app.handleEditTransaction(app.editingTransaction.id, data);
+                      app.finishEditTransaction();
+                    } else {
+                      app.handleAddTransaction(data);
+                      app.setActiveTab(0);
+                    }
                   }}
                   categories={app.state.categories}
                   subCategories={app.state.subCategories}
@@ -361,7 +394,7 @@ function AppContent() {
 
             {app.activeTab === 7 && (
               <motion.div
-                key="add-income-tab"
+                key={`income-tab-${app.editingTransaction?.type === 'income' ? app.editingTransaction.id : 'new'}`}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
@@ -370,13 +403,19 @@ function AppContent() {
                   isOpen={true}
                   isInline={true}
                   type="income"
+                  initialTransaction={app.editingTransaction?.type === 'income' ? app.editingTransaction : null}
                   onClose={() => {
                     triggerHapticFeedback();
-                    app.setActiveTab(0);
+                    app.cancelEditTransaction();
                   }}
                   onSave={(data) => {
-                    app.handleAddTransaction(data);
-                    app.setActiveTab(0);
+                    if (app.editingTransaction?.type === 'income') {
+                      app.handleEditTransaction(app.editingTransaction.id, data);
+                      app.finishEditTransaction();
+                    } else {
+                      app.handleAddTransaction(data);
+                      app.setActiveTab(0);
+                    }
                   }}
                   categories={app.state.categories}
                   subCategories={app.state.subCategories}
@@ -440,6 +479,7 @@ function AppContent() {
                   onFactoryReset={app.handleFactoryReset}
                   onExportBackup={app.handleExportBackup}
                   onImportBackup={app.handleImportBackup}
+                  onDisableBusinessMode={() => ws.switchWorkspace(DEFAULT_PERSONAL_WORKSPACE_ID)}
                   themeCardBg={app.activeTheme.cardBg}
                   themeBorder={app.activeTheme.border}
                   themeRadius={app.activeTheme.radius}
@@ -477,11 +517,13 @@ function AppContent() {
           avatar={app.avatar}
           isRadialOpen={app.isRadialOpen}
           onSelectTab={(tab) => {
+            app.clearEditTransaction();
             app.setActiveTab(tab);
             app.setIsRadialOpen(false);
           }}
           onToggleRadial={() => app.setIsRadialOpen(!app.isRadialOpen)}
           onSelectRadialAction={(tab) => {
+            app.clearEditTransaction();
             app.setActiveTab(tab);
             app.setIsRadialOpen(false);
           }}
@@ -525,14 +567,29 @@ function AppContent() {
         <SidebarMenu
           isOpen={app.isSidebarOpen}
           onClose={() => app.setIsSidebarOpen(false)}
-          onOpenCategories={() => app.setActiveTab(8)}
-          onOpenLedger={() => app.setActiveTab(1)}
-          onOpenSavings={() => app.setActiveTab(2)}
-          onOpenSettings={() => app.setActiveTab(9)}
-          onOpenHelp={() => app.setActiveTab(10)}
+          onOpenCategories={() => {
+            app.clearEditTransaction();
+            app.setActiveTab(8);
+          }}
+          onOpenLedger={() => {
+            app.clearEditTransaction();
+            app.setActiveTab(1);
+          }}
+          onOpenSavings={() => {
+            app.clearEditTransaction();
+            app.setActiveTab(2);
+          }}
+          onOpenSettings={() => {
+            app.clearEditTransaction();
+            app.setActiveTab(9);
+          }}
+          onOpenHelp={() => {
+            app.clearEditTransaction();
+            app.setActiveTab(10);
+          }}
           onOpenBusinessManagement={() => ws.setIsWorkspaceSelectorOpen(true)}
           activeWorkspaceName={ws.currentWorkspace.name}
-          isBusinessMode={ws.isBusinessMode}
+          isBusinessMode={activeBusinessMode}
           activeThemeId={app.activeThemeId}
           themeCardBg={app.activeTheme.cardBg}
           themeBorder={app.activeTheme.border}
@@ -557,6 +614,7 @@ function AppContent() {
           activeWorkspaceId={ws.activeWorkspaceId}
           onSelectWorkspace={(id) => {
             ws.switchWorkspace(id);
+            app.clearEditTransaction();
             app.setActiveTab(0);
           }}
           onOpenCreateBusiness={() => ws.setIsCreateBusinessOpen(true)}
@@ -571,6 +629,7 @@ function AppContent() {
           onClose={() => ws.setIsCreateBusinessOpen(false)}
           onSubmit={async (params) => {
             await ws.createBusiness(params);
+            app.clearEditTransaction();
             app.setActiveTab(0);
           }}
           theme={app.activeTheme}

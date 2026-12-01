@@ -31,7 +31,15 @@ interface TransactionFormModalProps {
   themeCardBg: string;
   themeBorder: string;
   isInline?: boolean;
+  initialTransaction?: Transaction | null;
 }
+
+const toLocalDateTimeInputValue = (dateInput?: string): string => {
+  const d = dateInput ? new Date(dateInput) : new Date();
+  const target = isNaN(d.getTime()) ? new Date() : d;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
+};
 
 export const getPaymentMethodInfo = (method: string) => {
   switch (method.toLowerCase()) {
@@ -69,9 +77,12 @@ export default function TransactionFormModal({
   paymentMethods,
   currencySymbol,
   themeCardBg,
-  isInline = false
+  isInline = false,
+  initialTransaction = null
 }: TransactionFormModalProps) {
   const { theme } = useTheme();
+  const isEditing = Boolean(initialTransaction);
+
   // Local form state
   const [amountStr, setAmountStr] = useState('0');
   const [note, setNote] = useState('');
@@ -80,7 +91,7 @@ export default function TransactionFormModal({
   const [selectedWalletId, setSelectedWalletId] = useState(wallets[0]?.id || '');
   const [selectedToWalletId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState(paymentMethods[0] || 'Cash');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 16)); // YYYY-MM-DDTHH:mm
+  const [date, setDate] = useState(() => toLocalDateTimeInputValue()); // YYYY-MM-DDTHH:mm
   const [attachmentBase64, setAttachmentBase64] = useState<string>('');
 
   // Interactive Bottom sheets & modals
@@ -104,7 +115,8 @@ export default function TransactionFormModal({
   // Strict separation: Filter categories and subcategories based on TransactionType (income vs expense)
   const categoryType = type === 'income' ? 'income' : 'expense';
   const filteredCategories = categories.filter(c => c.type === categoryType && c.isEnabled);
-  const activeCategory = categories.find(c => c.id === selectedCategoryId) || filteredCategories[0];
+  const selectedCatObj = categories.find(c => c.id === selectedCategoryId);
+  const activeCategory = selectedCatObj || (!isEditing ? filteredCategories[0] : undefined);
   
   // Subcategories specifically for the selected category AND matching the transaction type
   const subCatsForActive = subCategories.filter(sc => 
@@ -115,18 +127,51 @@ export default function TransactionFormModal({
 
   useEffect(() => {
     if (isOpen) {
-      if (filteredCategories.length > 0) {
-        setSelectedCategoryId(filteredCategories[0].id);
+      if (initialTransaction) {
+        const matchedCat =
+          categories.find(
+            c =>
+              c.type === categoryType &&
+              (c.id === initialTransaction.category ||
+                c.name.toLowerCase() === (initialTransaction.category || '').toLowerCase())
+          ) ||
+          categories.find(
+            c =>
+              c.id === initialTransaction.category ||
+              c.name.toLowerCase() === (initialTransaction.category || '').toLowerCase()
+          );
+
+        setSelectedCategoryId(matchedCat?.id || '');
+        setAmountStr(
+          initialTransaction.amount !== undefined && initialTransaction.amount !== null
+            ? String(initialTransaction.amount)
+            : '0'
+        );
+        setNote(initialTransaction.note || '');
+        setSelectedSubCategoryName(initialTransaction.subCategory || '');
+        setSelectedWalletId(initialTransaction.walletId || wallets[0]?.id || '');
+        setPaymentMethod(initialTransaction.paymentMethod || paymentMethods[0] || 'Cash');
+        setDate(toLocalDateTimeInputValue(initialTransaction.date));
+        setAttachmentBase64(initialTransaction.attachment || '');
+      } else {
+        if (filteredCategories.length > 0) {
+          setSelectedCategoryId(filteredCategories[0].id);
+        } else {
+          setSelectedCategoryId('');
+        }
+        setAmountStr('0');
+        setNote('');
+        setSelectedSubCategoryName('');
+        setSelectedWalletId(wallets[0]?.id || '');
+        setPaymentMethod(paymentMethods[0] || 'Cash');
+        setDate(toLocalDateTimeInputValue());
+        setAttachmentBase64('');
       }
-      setAmountStr('0');
-      setNote('');
-      setSelectedSubCategoryName('');
-      setAttachmentBase64('');
       setFormError('');
       setSubCatError('');
       setCustomCatError('');
     }
-  }, [isOpen, type]);
+  }, [isOpen, type, initialTransaction?.id]);
 
   const confirmSave = () => {
     triggerHapticFeedback();
@@ -138,19 +183,26 @@ export default function TransactionFormModal({
       return;
     }
 
+    const parsedDate = date ? new Date(date) : new Date();
+    if (isNaN(parsedDate.getTime())) {
+      setFormError('Please select a valid date and time.');
+      return;
+    }
+
     onSave({
+      ...(initialTransaction ? { id: initialTransaction.id } : {}),
       type,
       amount: finalAmount,
-      date: new Date(date).toISOString(),
+      date: parsedDate.toISOString(),
       note: note.trim(),
-      category: activeCategory?.name || 'Uncategorized',
+      category: activeCategory?.name || initialTransaction?.category || 'Uncategorized',
       subCategory: selectedSubCategoryName || undefined,
-      walletId: selectedWalletId,
-      toWalletId: type === 'transfer' ? selectedToWalletId : undefined,
+      walletId: selectedWalletId || wallets[0]?.id,
+      toWalletId: type === 'transfer' ? selectedToWalletId : initialTransaction?.toWalletId,
       paymentMethod,
       attachment: attachmentBase64 || undefined,
-      isRecurring: false,
-      recurrence: undefined
+      isRecurring: initialTransaction?.isRecurring ?? false,
+      recurrence: initialTransaction?.recurrence
     });
 
     onClose();
@@ -234,7 +286,7 @@ export default function TransactionFormModal({
             Workspace Context: Personal Finance
           </span>
           <span className="text-xl font-bold tracking-tight mt-0.5 capitalize" style={{ color: theme.textPrimary }}>
-            Add {type}
+            {isEditing ? `Edit ${type}` : `Add ${type}`}
           </span>
         </div>
         <button 
@@ -338,7 +390,7 @@ export default function TransactionFormModal({
                   );
                 })()}
                 <span className="text-sm font-medium truncate" style={{ color: theme.textPrimary }}>
-                  {activeCategory ? activeCategory.name : 'Select'}
+                  {activeCategory ? activeCategory.name : (initialTransaction?.category || 'Select')}
                 </span>
               </div>
               <ChevronRight size={14} style={{ color: theme.textMuted }} className="shrink-0" />
@@ -520,7 +572,9 @@ export default function TransactionFormModal({
           }`}
         >
           <Check size={16} strokeWidth={3} />
-          Save {type === 'income' ? 'Income' : 'Expense'}
+          {isEditing
+            ? `Update ${type === 'income' ? 'Income' : 'Expense'}`
+            : `Save ${type === 'income' ? 'Income' : 'Expense'}`}
         </button>
       </div>
     </div>
@@ -587,8 +641,10 @@ export default function TransactionFormModal({
                       key={cat.id}
                       type="button"
                       onClick={() => {
+                        if (selectedCategoryId !== cat.id) {
+                          setSelectedSubCategoryName('');
+                        }
                         setSelectedCategoryId(cat.id);
-                        setSelectedSubCategoryName('');
                         setShowCategorySheet(false);
                         triggerHapticFeedback();
                       }}

@@ -51,6 +51,8 @@ export interface CreateBusinessWorkspaceParams {
   country?: string;
   invoicePrefix?: string;
   logoUrl?: string;
+  ownerName?: string;
+  ownerDesignation?: string;
   settings?: Record<string, any>;
 }
 
@@ -65,6 +67,8 @@ export interface UpdateBusinessWorkspaceParams {
   address?: string;
   invoicePrefix?: string;
   logoUrl?: string;
+  ownerName?: string;
+  ownerDesignation?: string;
   settings?: Record<string, any>;
 }
 
@@ -179,6 +183,8 @@ export class WorkspaceService {
         taxIdentifier: params.taxId?.trim() || null,
         registrationNumber: null,
         logoUrl: params.logoUrl || null,
+        ownerName: params.ownerName?.trim() || null,
+        ownerDesignation: params.ownerDesignation?.trim() || null,
         invoicePrefix,
         nextInvoiceSequence: 1,
         settingsJson: JSON.stringify(params.settings || {}),
@@ -298,21 +304,24 @@ export class WorkspaceService {
     await conn.executeTransaction(async () => {
       // 1. Update Workspace Record
       const wsUpdates: Partial<WorkspaceRecord> = {};
-      if (params.name) wsUpdates.name = params.name.trim();
+      if (params.name !== undefined && params.name.trim().length > 0) wsUpdates.name = params.name.trim();
       if (params.currencyCode) wsUpdates.currencyCode = params.currencyCode.trim().toUpperCase();
-      if (params.taxId !== undefined) wsUpdates.taxId = params.taxId;
-      if (params.phone !== undefined) wsUpdates.phone = params.phone;
-      if (params.email !== undefined) wsUpdates.email = params.email;
-      if (params.address !== undefined) wsUpdates.address = params.address;
+      if (params.taxId !== undefined) wsUpdates.taxId = params.taxId?.trim() || null;
+      if (params.phone !== undefined) wsUpdates.phone = params.phone?.trim() || null;
+      if (params.email !== undefined) wsUpdates.email = params.email?.trim() || null;
+      if (params.address !== undefined) wsUpdates.address = params.address?.trim() || null;
 
       updatedWs = await wsRepo.update(workspaceId, wsUpdates);
 
       // 2. Update Business Profile
       const bpUpdates: Partial<BusinessProfileRecord> = {};
       if (params.businessType) bpUpdates.businessType = params.businessType;
-      if (params.legalName !== undefined) bpUpdates.legalName = params.legalName;
-      if (params.taxId !== undefined) bpUpdates.taxIdentifier = params.taxId;
-      if (params.logoUrl !== undefined) bpUpdates.logoUrl = params.logoUrl;
+      if (params.legalName !== undefined) bpUpdates.legalName = params.legalName?.trim() || null;
+      else if (params.name !== undefined && params.name.trim().length > 0) bpUpdates.legalName = params.name.trim();
+      if (params.taxId !== undefined) bpUpdates.taxIdentifier = params.taxId?.trim() || null;
+      if (params.logoUrl !== undefined) bpUpdates.logoUrl = params.logoUrl || null;
+      if (params.ownerName !== undefined) bpUpdates.ownerName = params.ownerName?.trim() || null;
+      if (params.ownerDesignation !== undefined) bpUpdates.ownerDesignation = params.ownerDesignation?.trim() || null;
       if (params.invoicePrefix) bpUpdates.invoicePrefix = params.invoicePrefix.trim().toUpperCase();
       if (params.settings) bpUpdates.settingsJson = JSON.stringify(params.settings);
 

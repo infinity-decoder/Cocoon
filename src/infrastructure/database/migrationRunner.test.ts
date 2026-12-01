@@ -298,4 +298,70 @@ describe('Infrastructure: Zero-Loss Migration Runner', () => {
     assert.equal(loaded.transactions.length, 18);
     assert.equal(loaded.wallets.length, 2);
   });
+
+  it('preserves existing SQLite data on over-the-top upgrade even when WebView localStorage cutover flags are missing', async () => {
+    const upgradeDb = await sqlitePool.getConnection(`test_ota_preserve_${Date.now()}`);
+
+    const priorState: AppState = {
+      transactions: [
+        {
+          id: 'tx-existing-1',
+          type: 'income',
+          amount: 2500,
+          currency: '₨',
+          date: '2026-10-20T10:00:00Z',
+          note: 'Existing SQLite salary',
+          category: 'Salary',
+          walletId: 'w-cash',
+          paymentMethod: 'Cash',
+          isRecurring: false
+        }
+      ],
+      categories: [
+        { id: 'c-sal', name: 'Salary', type: 'income', icon: 'Briefcase', color: '#10B981', isCustom: false, isEnabled: true }
+      ],
+      subCategories: [],
+      wallets: [
+        { id: 'w-cash', name: 'Cash', type: 'cash', balance: 2500, color: '#10B981' }
+      ],
+      budgets: [],
+      savingsGoals: [
+        { id: 'sg-ota', name: 'House Fund', targetAmount: 50000, currentAmount: 2500, color: '#3B82F6' }
+      ],
+      reminders: [],
+      settings: {
+        currencySymbol: '₨',
+        currencyCode: 'PKR',
+        currencyFormat: 'symbol-amount',
+        decimalPlaces: 2,
+        firstDayOfWeek: 'monday',
+        biometricsEnabled: false,
+        accentColor: 'cocoon',
+        themeMode: 'dark',
+        backupSchedule: 'weekly',
+        isFirstTime: false
+      }
+    };
+
+    // Simulate populated SQLite database before an APK upgrade
+    mockStorage.set(PRIMARY_STORAGE_KEY, JSON.stringify(priorState));
+    await runZeroLossMigration(upgradeDb, { force: true });
+
+    // Simulate localStorage cleared or cutover flag missing during over-the-top update
+    mockStorage.clear();
+    await upgradeDb.run('DELETE FROM schema_migrations WHERE version = ?', ['MIGRATION_VERSION_1']);
+
+    const rerun = await runZeroLossMigration(upgradeDb);
+    assert.equal(rerun.success, true);
+    assert.equal(rerun.alreadyMigrated, true);
+    assert.equal(rerun.recordsMigrated, 0);
+
+    // Cutover flags restored and existing SQLite data completely preserved
+    assert.equal(mockStorage.get(STORAGE_CUTOVER_KEY), 'sqlite');
+    assert.equal(mockStorage.get(SQLITE_MIGRATED_KEY), 'true');
+    const reloaded = await loadAppStateFromDatabase(upgradeDb);
+    assert.equal(reloaded.transactions.length, 1);
+    assert.equal(reloaded.transactions[0].id, 'tx-existing-1');
+    assert.equal(reloaded.savingsGoals.some(g => g.id === 'sg-ota'), true);
+  });
 });

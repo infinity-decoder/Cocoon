@@ -14,7 +14,7 @@ Before triggering a release build, the CI pipeline enforces the following automa
 ┌───────────────────────────────────────────────────────────────────────┘
 │
 ▼
-[Domain Unit Tests] ──► [Migrations 001-010] ──► [Accounting Invariants]
+[Domain Unit Tests] ──► [Migrations 001-011] ──► [Accounting Invariants]
                                                                         │
 ┌───────────────────────────────────────────────────────────────────────┘
 │
@@ -35,7 +35,7 @@ npm run verify:pipeline
 3. **Double-Entry Accounting Invariants**:
    - `npm run test:accounting` verifies mathematical balance: `Debits == Credits` for all posted journals, Khata payments, and sales invoices.
 4. **SQLite Migrations & Rollback Testing**:
-   - `npm run test:migrations` validates sequential upgrade across all registered migrations (001 through 010) and verifies transactional rollback on simulated failure.
+   - `npm run test:migrations` validates sequential upgrade across all registered migrations (001 through 011) and verifies transactional rollback on simulated failure.
 5. **Authenticated Backup & Restore**:
    - `npm run test:backups` tests AES-256-GCM encryption, decryption, checksum validation, and pre-restore sandbox verification.
 6. **High-Volume Performance SLAs**:
@@ -55,10 +55,14 @@ npm run verify:pipeline
   - `ANDROID_RELEASE_KEYSTORE_BASE64`: Base64-encoded release `.keystore` file.
   - `ANDROID_RELEASE_KEYSTORE_PASSWORD`: Keystore master password.
   - `ANDROID_RELEASE_KEY_ALIAS`: Private key alias (e.g., `cocoon_release_key`).
-  - `ANDROID_RELEASE_KEY_PASSWORD`: Private key password.
+  - `ANDROID_RELEASE_KEY_PASSWORD`: Private key password (defaults to keystore password in CI if omitted).
+- Generate a persistent signing keystore once (stored safely outside the repository) with:
+  ```bash
+  npm run release:keystore
+  ```
 
 ### 2.3 Ephemeral Runner Fallback
-If repository secrets are not configured (e.g., for automated branch PR validation), the pipeline generates an ephemeral, high-entropy keystore inside `$RUNNER_TEMP`, signs and verifies the APK, and securely deletes the keystore upon completion.
+If repository secrets are not configured (e.g., for automated branch PR validation), the pipeline generates an ephemeral, high-entropy keystore inside `$RUNNER_TEMP`, signs and verifies the APK, and securely deletes the keystore upon completion. Note that APKs signed with different ephemeral keys cannot update over each other on Android without uninstalling first.
 
 ### 2.4 Signature Scheme Requirements
 Android 11+ (API 30+) requires APK Signature Scheme v2 or v3. The pipeline verifies this via:
@@ -117,6 +121,12 @@ If a critical flaw is detected post-release, follow the corresponding rollback p
 2. Identify root cause from the `PrivacyDiagnosticsService` sanitized crash report.
 3. Deploy a hotfix release with an incremented `versionCode`.
 4. Note: Android Package Manager strictly forbids downgrading an installed APK to an older `versionCode` without clearing application data. Therefore, rollbacks on native mobile are executed as **forward hotfixes** (incremented version code containing the reverted code).
+
+### 5.4 Over-the-Top APK Upgrade Continuity
+To ensure users can install newer APKs directly over an already-installed version without losing personal or business data:
+- **Signing Key Consistency**: Production releases must be signed with the exact same keystore (`ANDROID_RELEASE_KEYSTORE_BASE64`). Android refuses in-place upgrades or forces uninstall/data-loss if the signing certificate changes between builds.
+- **Monotonic Version Code**: `versionCode` must strictly increase on every release (automatically set via `github.run_number` in CI and fallback incremented in `android/app/build.gradle`).
+- **Additive Schema & Safe Initialization**: All schema changes use additive, idempotent migrations (`001`–`011`) and `runZeroLossMigration` checks existing SQLite records before cutover so user data persists seamlessly across upgrades.
 
 ---
 

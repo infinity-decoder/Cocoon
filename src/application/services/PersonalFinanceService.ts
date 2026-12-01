@@ -159,6 +159,9 @@ export class PersonalFinanceService {
     if (cmd.amount !== undefined) {
       assertValid(validatePositiveAmount(cmd.amount, 'Updated Amount'));
     }
+    if (cmd.date !== undefined) {
+      assertValid(validateCanonicalDate(cmd.date, 'Updated Date'));
+    }
 
     let updatedTx: Transaction | null = null;
 
@@ -176,9 +179,18 @@ export class PersonalFinanceService {
       const oldAmount = Number(old.amount);
       const newAmount = cmd.amount !== undefined ? Number(cmd.amount) : oldAmount;
       const diff = newAmount - oldAmount;
+      const newWalletId = cmd.walletId !== undefined && cmd.walletId !== '' ? cmd.walletId : old.wallet_id;
 
-      // 2. Adjust wallet if amount changed
-      if (diff !== 0) {
+      // 2. Adjust wallet balance(s) if wallet or amount changed
+      if (newWalletId !== old.wallet_id && old.type !== 'transfer') {
+        if (old.type === 'income' || old.type === 'savings_withdraw') {
+          await conn.run('UPDATE wallets SET balance = balance - ? WHERE id = ?', [oldAmount, old.wallet_id]);
+          await conn.run('UPDATE wallets SET balance = balance + ? WHERE id = ?', [newAmount, newWalletId]);
+        } else if (old.type === 'expense' || old.type === 'savings_deposit') {
+          await conn.run('UPDATE wallets SET balance = balance + ? WHERE id = ?', [oldAmount, old.wallet_id]);
+          await conn.run('UPDATE wallets SET balance = balance - ? WHERE id = ?', [newAmount, newWalletId]);
+        }
+      } else if (diff !== 0) {
         if (old.type === 'transfer' && old.to_wallet_id) {
           await conn.run('UPDATE wallets SET balance = balance - ? WHERE id = ?', [diff, old.wallet_id]);
           await conn.run('UPDATE wallets SET balance = balance + ? WHERE id = ?', [diff, old.to_wallet_id]);
@@ -192,15 +204,16 @@ export class PersonalFinanceService {
       // 3. Update transaction row
       const note = cmd.note !== undefined ? cmd.note : old.note;
       const category = cmd.category !== undefined ? cmd.category : old.category;
-      const subCategory = cmd.subCategory !== undefined ? cmd.subCategory : old.sub_category;
+      const subCategory = 'subCategory' in cmd ? (cmd.subCategory || null) : old.sub_category;
       const date = cmd.date !== undefined ? cmd.date : old.date;
       const paymentMethod = cmd.paymentMethod !== undefined ? cmd.paymentMethod : old.payment_method;
+      const attachment = 'attachment' in cmd ? (cmd.attachment || null) : old.attachment;
 
       await conn.run(
         `UPDATE transactions SET 
-          amount = ?, note = ?, category = ?, sub_category = ?, date = ?, payment_method = ?
+          amount = ?, note = ?, category = ?, sub_category = ?, date = ?, payment_method = ?, wallet_id = ?, attachment = ?
          WHERE id = ?`,
-        [newAmount, note || null, category, subCategory || null, date, paymentMethod, cmd.id]
+        [newAmount, note || null, category, subCategory || null, date, paymentMethod, newWalletId, attachment || null, cmd.id]
       );
 
       updatedTx = {
@@ -212,10 +225,10 @@ export class PersonalFinanceService {
         note: note ?? '',
         category,
         subCategory: subCategory ?? undefined,
-        walletId: old.wallet_id,
+        walletId: newWalletId,
         toWalletId: old.to_wallet_id ?? undefined,
         paymentMethod,
-        attachment: old.attachment ?? undefined,
+        attachment: attachment ?? undefined,
         isRecurring: Boolean(old.is_recurring),
         recurrence: old.recurrence ?? undefined,
         savingsGoalId: old.savings_goal_id ?? undefined

@@ -58,7 +58,7 @@ jobs:
 
       - name: 6. SQLite Migration & Integration Tests
         run: |
-          echo "Verifying database migrations 001-010 and transactional rollback..."
+          echo "Verifying database migrations 001-011 and transactional rollback..."
           npm run test:migrations
 
       - name: 7. Accounting Invariants & Inventory Invariants Tests
@@ -131,7 +131,9 @@ jobs:
               MINOR=$(echo "$CLEAN_VERSION" | cut -d. -f2)
               PATCH=$(echo "$CLEAN_VERSION" | cut -d. -f3)
 
-              PATCH=$((PATCH + 1))
+              MAJOR=$((10#${MAJOR}))
+              MINOR=$((10#${MINOR}))
+              PATCH=$((10#${PATCH}) + 1)
               if [ "$PATCH" -ge 10 ]; then
                 PATCH=0
                 MINOR=$((MINOR + 1))
@@ -142,7 +144,9 @@ jobs:
             echo "Calculated next semantic version: $NEW_VERSION (from prior tag: ${PREV_TAG:-none})"
           fi
 
+          VERSION_CODE=$(( ${{ github.run_number }} + 10 ))
           echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "tag=v$NEW_VERSION" >> "$GITHUB_OUTPUT"
           echo "previous_tag=$PREV_TAG" >> "$GITHUB_OUTPUT"
 
@@ -169,7 +173,7 @@ jobs:
         run: |
           VERSION="${{ steps.semver.outputs.version }}"
           echo "Syncing Capacitor with release version: $VERSION"
-          npm version "$VERSION" --no-git-tag-version
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
 
           if [ ! -d "android" ]; then
             npx cap add android
@@ -187,8 +191,9 @@ jobs:
       - name: Build Android Release APK
         run: |
           VERSION="${{ steps.semver.outputs.version }}"
+          VERSION_CODE="${{ steps.semver.outputs.version_code }}"
           cd android
-          ./gradlew assembleRelease -PversionName="$VERSION" -PversionCode=${{ github.run_number }} --no-daemon
+          ./gradlew assembleRelease -PversionName="$VERSION" -PversionCode="$VERSION_CODE" --no-daemon
 
       - name: Sign & Align APK with Protected Secrets
         id: sign_apk
@@ -205,27 +210,68 @@ jobs:
           fi
           echo "Found compiled APK: $RAW_APK"
 
-          BUILD_TOOLS_DIR=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           echo "Using Android Build Tools: $BUILD_TOOLS_DIR"
 
           VERSION="${{ steps.semver.outputs.version }}"
           mkdir -p release-output
           ALIGNED_APK="release-output/Cocoon-v${VERSION}-aligned.apk"
           FINAL_APK="release-output/Cocoon-v${VERSION}.apk"
+          KEYSTORE_FILE="$RUNNER_TEMP/cocoon-signing.keystore"
+
+          cleanup() {
+            rm -f "$KEYSTORE_FILE" "$ALIGNED_APK"
+          }
+          trap cleanup EXIT
 
           # 1. 4-byte Align APK
           "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$RAW_APK" "$ALIGNED_APK"
 
-          # 2. Key Management: Use protected GitHub secret keystore if provided, else generate ephemeral runner keystore
-          KEYSTORE_FILE="$RUNNER_TEMP/cocoon-signing.keystore"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "Using protected repository release keystore secret..."
-            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          # 2. Key Management: Use persistent GitHub secret keystore when configured
+          if [ -n "${KEYSTORE_BASE64//[[:space:]]/}" ]; then
+            echo "Using persistent repository release keystore secret (ANDROID_RELEASE_KEYSTORE_BASE64)..."
+
+            if [ -z "$KEYSTORE_PASSWORD" ]; then
+              echo "::error::ANDROID_RELEASE_KEYSTORE_BASE64 is configured, but ANDROID_RELEASE_KEYSTORE_PASSWORD is missing."
+              exit 1
+            fi
+
+            node -e '
+              const fs = require("node:fs");
+              const cleaned = (process.env.KEYSTORE_BASE64 || "").replace(/\s+/g, "");
+              const buf = Buffer.from(cleaned, "base64");
+              if (!cleaned || buf.length < 32) {
+                console.error("Decoded keystore payload is empty or invalid.");
+                process.exit(1);
+              }
+              fs.writeFileSync(process.argv[1], buf);
+            ' "$KEYSTORE_FILE"
+
             SIGN_STOREPASS="$KEYSTORE_PASSWORD"
-            SIGN_KEYALIAS="$KEY_ALIAS"
-            SIGN_KEYPASS="$KEY_PASSWORD"
+            SIGN_KEYPASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+
+            if [ -n "$KEY_ALIAS" ]; then
+              SIGN_KEYALIAS="$KEY_ALIAS"
+            else
+              DETECTED_ALIASES=$(keytool -list -keystore "$KEYSTORE_FILE" -storepass "$SIGN_STOREPASS" 2>/dev/null | awk -F',' '/PrivateKeyEntry/ {print $1}' | xargs)
+              ALIAS_COUNT=$(echo "$DETECTED_ALIASES" | wc -w | tr -d ' ')
+              if [ "$ALIAS_COUNT" -eq 1 ]; then
+                SIGN_KEYALIAS="$DETECTED_ALIASES"
+                echo "Auto-detected release signing alias from keystore: $SIGN_KEYALIAS"
+              else
+                echo "::error::ANDROID_RELEASE_KEY_ALIAS is missing and could not be uniquely auto-detected from keystore."
+                exit 1
+              fi
+            fi
+
+            if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$SIGN_STOREPASS" -alias "$SIGN_KEYALIAS" >/dev/null 2>&1; then
+              echo "::error::Failed to open release keystore or find alias '$SIGN_KEYALIAS'. Check ANDROID_RELEASE_KEYSTORE_PASSWORD and ANDROID_RELEASE_KEY_ALIAS."
+              exit 1
+            fi
+
+            SIGNING_MODE="Persistent Release Keystore (Over-the-top updates supported)"
           else
-            echo "Generating secure ephemeral runner keystore (no secrets committed)..."
+            echo "::warning::ANDROID_RELEASE_KEYSTORE_BASE64 is not configured in GitHub Repository Secrets. Generating an ephemeral CI keystore; Android will block over-the-top updates between builds signed with different keys. Run 'npm run release:keystore' locally and add the 4 ANDROID_RELEASE_KEYSTORE_* secrets to GitHub."
             SIGN_STOREPASS="cocoon_ci_ephemeral_pass_$(date +%s)"
             SIGN_KEYALIAS="cocoon_release_key"
             SIGN_KEYPASS="$SIGN_STOREPASS"
@@ -238,6 +284,7 @@ jobs:
               -storepass "$SIGN_STOREPASS" \
               -keypass "$SIGN_KEYPASS" \
               -dname "CN=Cocoon Finance, OU=Security, O=Cocoon, L=San Francisco, S=CA, C=US"
+            SIGNING_MODE="Ephemeral CI Keystore (Configure ANDROID_RELEASE_KEYSTORE_BASE64 for in-place updates)"
           fi
 
           # 3. Sign APK enforcing Signature Schemes v1, v2, and v3
@@ -252,17 +299,19 @@ jobs:
             --out "$FINAL_APK" \
             "$ALIGNED_APK"
 
-          # 4. Rigorous signature verification
+          # 4. Rigorous signature verification & certificate fingerprint inspection
           echo "Verifying APK signature..."
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$FINAL_APK"
-          echo "Successfully verified signature for: $FINAL_APK"
+          CERT_SHA256=$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$FINAL_APK" 2>/dev/null | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}' | tr -d '[:space:]' || true)
+          echo "Successfully verified signature for: $FINAL_APK (Cert SHA-256: ${CERT_SHA256:-unknown})"
 
-          # Clean up ephemeral or decoded keystore immediately
-          rm -f "$KEYSTORE_FILE" "$ALIGNED_APK"
+          echo "signing_mode=$SIGNING_MODE" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=${CERT_SHA256:-unavailable}" >> "$GITHUB_OUTPUT"
 
       - name: Generate Artifact Checksums & Provenance Metadata
         run: |
           VERSION="${{ steps.semver.outputs.version }}"
+          VERSION_CODE="${{ steps.semver.outputs.version_code }}"
           FINAL_APK="release-output/Cocoon-v${VERSION}.apk"
           COMMIT_SHA="${{ github.sha }}"
           BUILD_TIME="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
@@ -281,10 +330,12 @@ jobs:
           {
             "application": "Cocoon Finance",
             "version": "${VERSION}",
-            "versionCode": ${{ github.run_number }},
+            "versionCode": ${VERSION_CODE},
             "commitSha": "${COMMIT_SHA}",
             "gitRef": "${{ github.ref }}",
             "buildTimestamp": "${BUILD_TIME}",
+            "signingMode": "${{ steps.sign_apk.outputs.signing_mode }}",
+            "signingCertSha256": "${{ steps.sign_apk.outputs.cert_sha256 }}",
             "artifact": {
               "filename": "Cocoon-v${VERSION}.apk",
               "sizeBytes": ${APK_SIZE},
@@ -314,13 +365,16 @@ jobs:
         run: |
           PREV_TAG="${{ steps.semver.outputs.previous_tag }}"
           VERSION="${{ steps.semver.outputs.version }}"
+          VERSION_CODE="${{ steps.semver.outputs.version_code }}"
           TAG="${{ steps.semver.outputs.tag }}"
           COMMIT_SHA="${{ github.sha }}"
           SHA256=$(cat release-output/SHA256SUMS | awk '{print $1}')
+          SIGNING_MODE="${{ steps.sign_apk.outputs.signing_mode }}"
+          CERT_SHA256="${{ steps.sign_apk.outputs.cert_sha256 }}"
 
           cat << EOF > release-body.md
           ### Cocoon Android Release ${TAG}
-          - **Version**: \`${VERSION}\` (Code \`${{ github.run_number }}\`)
+          - **Version**: \`${VERSION}\` (Code \`${VERSION_CODE}\`)
           - **Target API**: Android 7.0 (API 24) to Android 14/15+ (API 34/35)
           - **Commit**: \`${COMMIT_SHA}\`
           - **SHA-256 Checksum**:
@@ -330,15 +384,16 @@ jobs:
 
           #### Security & Integrity Attestation
           - **Secret Scanning**: Passed (0 credentials or keys detected)
-          - **Database Migrations (001-010)**: 100% verified with automatic rollback testing
+          - **Database Migrations (001-011)**: 100% verified with automatic rollback testing
           - **Double-Entry Accounting Invariants**: Debits == Credits verified
           - **Encrypted Backup & Restore**: AES-256-GCM authenticated encryption verified
-          - **APK Signature**: Signed with APK Signature Scheme v2 & v3
+          - **APK Signature**: Signed with APK Signature Scheme v2 & v3 (${SIGNING_MODE})
+          - **Signing Certificate SHA-256**: \`${CERT_SHA256}\`
 
           #### Installation:
           1. Download **Cocoon-v${VERSION}.apk** below.
           2. Verify checksum: \`sha256sum Cocoon-v${VERSION}.apk\`
-          3. Tap to install on your Android device.
+          3. Tap to install on your Android device (existing personal & business data is preserved when updating over the same signing certificate).
 
           EOF
 

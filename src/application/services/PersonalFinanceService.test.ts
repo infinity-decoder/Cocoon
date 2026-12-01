@@ -137,6 +137,62 @@ describe('Application: PersonalFinanceService & Query Services', () => {
     assert.equal(Number(cashAfter.balance), 650);
   });
 
+  it('edits all transaction fields including category, subCategory, date, paymentMethod, attachment, and wallet transfer', async () => {
+    const conn = await sqlitePool.getConnection(dbName);
+
+    const tx = await PersonalFinanceService.addTransaction(conn, {
+      type: 'expense',
+      amount: 300,
+      category: 'Groceries',
+      subCategory: 'Produce',
+      walletId: 'w-cash',
+      paymentMethod: 'Cash',
+      date: '2026-10-15T10:00:00.000Z',
+      note: 'Original groceries',
+      attachment: 'data:image/png;base64,AAA'
+    });
+
+    const updated = await PersonalFinanceService.editTransaction(conn, {
+      id: tx.id,
+      amount: 450,
+      category: 'Utilities',
+      subCategory: 'Electricity',
+      walletId: 'w-bank',
+      paymentMethod: 'Bank Transfer',
+      date: '2026-10-18T16:30:00.000Z',
+      note: 'Updated utility bill',
+      attachment: 'data:image/png;base64,BBB'
+    });
+
+    assert.equal(updated.amount, 450);
+    assert.equal(updated.category, 'Utilities');
+    assert.equal(updated.subCategory, 'Electricity');
+    assert.equal(updated.walletId, 'w-bank');
+    assert.equal(updated.paymentMethod, 'Bank Transfer');
+    assert.equal(updated.date, '2026-10-18T16:30:00.000Z');
+    assert.equal(updated.note, 'Updated utility bill');
+    assert.equal(updated.attachment, 'data:image/png;base64,BBB');
+
+    // Cash reversed back to 1000, Bank debited by 450 (5000 - 450 = 4550)
+    const [cashRow] = await conn.query<any>('SELECT balance FROM wallets WHERE id = ?', ['w-cash']);
+    const [bankRow] = await conn.query<any>('SELECT balance FROM wallets WHERE id = ?', ['w-bank']);
+    assert.equal(Number(cashRow.balance), 1000);
+    assert.equal(Number(bankRow.balance), 4550);
+
+    // Explicitly clearing optional fields (subCategory & attachment) removes them in SQLite
+    const cleared = await PersonalFinanceService.editTransaction(conn, {
+      id: tx.id,
+      subCategory: undefined,
+      attachment: undefined
+    });
+    assert.equal(cleared.subCategory, undefined);
+    assert.equal(cleared.attachment, undefined);
+
+    const [persisted] = await conn.query<any>('SELECT sub_category, attachment FROM transactions WHERE id = ?', [tx.id]);
+    assert.equal(persisted.sub_category, null);
+    assert.equal(persisted.attachment, null);
+  });
+
   it('deletes a transaction and reverses its wallet balance impact', async () => {
     const conn = await sqlitePool.getConnection(dbName);
 

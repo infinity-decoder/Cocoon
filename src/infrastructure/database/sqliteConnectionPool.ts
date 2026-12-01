@@ -419,19 +419,42 @@ export class MemoryDatabaseAdapter implements DatabaseConnection {
       return { changes: 1 };
     }
 
-    // Generic UPDATE fallback
-    const updateMatch = trimmed.match(/UPDATE\s+(\w+)\s+SET\s+(.*?)\s+WHERE\s+(\w+)\s*=\s*\?/i);
+    // Generic UPDATE fallback (supports multiline SET and non-id WHERE columns such as workspace_id)
+    const updateMatch = trimmed.match(/UPDATE\s+(\w+)\s+SET\s+([\s\S]*?)\s+WHERE\s+(\w+)\s*=\s*\?/i);
     if (updateMatch) {
       const tableName = updateMatch[1].toLowerCase();
-      const targetId = String(v[v.length - 1]);
+      const whereCol = updateMatch[3].toLowerCase();
+      const whereVal = v[v.length - 1];
       const table = this.getTable(tableName);
-      const existing = table.get(targetId) || { id: targetId };
-      const setParts = updateMatch[2].split(',').map(p => p.trim().split('=')[0].trim().toLowerCase());
-      setParts.forEach((col, idx) => {
-        existing[col] = v[idx];
-      });
-      table.set(targetId, existing);
-      return { changes: 1 };
+      const setParts = updateMatch[2]
+        .split(',')
+        .map(p => p.trim().split('=')[0].trim().toLowerCase())
+        .filter(Boolean);
+
+      let changes = 0;
+      for (const [key, row] of table.entries()) {
+        const camelCol = whereCol.replace(/_([a-z])/g, (_, l) => l.toUpperCase());
+        const rowVal = row[whereCol] ?? row[camelCol] ?? (whereCol === 'id' ? key : undefined);
+        if (String(rowVal ?? '') === String(whereVal ?? '')) {
+          const updatedRow = { ...row };
+          setParts.forEach((col, idx) => {
+            updatedRow[col] = v[idx];
+          });
+          table.set(key, updatedRow);
+          changes++;
+        }
+      }
+
+      if (changes === 0 && whereCol === 'id') {
+        const targetId = String(whereVal);
+        const created: Record<string, any> = { id: targetId };
+        setParts.forEach((col, idx) => {
+          created[col] = v[idx];
+        });
+        table.set(targetId, created);
+        changes = 1;
+      }
+      return { changes };
     }
 
     return { changes: 1 };
@@ -486,8 +509,8 @@ export class MemoryDatabaseAdapter implements DatabaseConnection {
     if (tableName && this.tables.has(tableName)) {
       let rows = Array.from(this.getTable(tableName).values());
 
-      // Generic WHERE clause filtering
-      const whereMatch = trimmed.match(/WHERE\s+(.*?)(?:\s+ORDER|\s+LIMIT|\s*$)/i);
+      // Generic WHERE clause filtering (supports multiline queries)
+      const whereMatch = trimmed.match(/WHERE\s+([\s\S]*?)(?:\s+ORDER|\s+LIMIT|\s*$)/i);
       if (whereMatch) {
         const whereClause = whereMatch[1].trim();
         const clauses = whereClause.split(/\s+AND\s+/i);
@@ -702,21 +725,45 @@ export class SqliteConnectionPool {
         dbConn = await this.sqlitePlugin.retrieveConnection(dbName, false);
       } else {
         const activeDek = keyManagementService.getActiveDecryptedKey();
-        const hasEnvelope = keyManagementService.hasKeyEnvelope();
-        const isEncrypted = !!activeDek || hasEnvelope;
 
         if (activeDek) {
           try {
-            await this.sqlitePlugin.setEncryptionSecret(activeDek);
+            const secretStoredRes = await this.sqlitePlugin.isSecretStored();
+            if (!secretStoredRes.result) {
+              await this.sqlitePlugin.setEncryptionSecret(activeDek);
+            }
           } catch (secErr) {
             console.warn('Set encryption secret notice:', secErr);
           }
         }
 
+        let dbExists = false;
+        try {
+          const existsRes = await this.sqlitePlugin.isDatabase(dbName);
+          dbExists = !!existsRes.result;
+        } catch {
+          dbExists = false;
+        }
+
+        let useEncryption = false;
+        if (dbExists) {
+          // Existing database (including over-the-top APK upgrades):
+          // Match the on-disk encryption state so unencrypted legacy DBs open cleanly
+          // and encrypted SQLCipher DBs open with 'secret' mode instead of re-encrypting.
+          try {
+            const encRes = await this.sqlitePlugin.isDatabaseEncrypted(dbName);
+            useEncryption = !!encRes.result;
+          } catch {
+            useEncryption = !!activeDek;
+          }
+        } else {
+          useEncryption = !!activeDek;
+        }
+
         dbConn = await this.sqlitePlugin.createConnection(
           dbName,
-          isEncrypted,
-          isEncrypted ? 'encryption' : 'no-encryption',
+          useEncryption,
+          useEncryption ? 'secret' : 'no-encryption',
           1,
           false
         );

@@ -43,6 +43,7 @@ interface AnalysisTabProps {
   themePrimary: string;
   onDeleteTransaction: (id: string) => void;
   onEditTransaction: (id: string, updatedData: Partial<Transaction>) => void;
+  onStartEditTransaction?: (transaction: Transaction) => void;
   onBack?: () => void;
 }
 
@@ -65,6 +66,7 @@ export default function AnalysisTab({
   themeRadius,
   onDeleteTransaction,
   onEditTransaction,
+  onStartEditTransaction,
   onBack
 }: AnalysisTabProps) {
   const { theme } = useTheme();
@@ -692,6 +694,10 @@ export default function AnalysisTab({
                         e.stopPropagation();
                         triggerHapticFeedback();
                         setSwipedTx(null);
+                        if (onStartEditTransaction && (tx.type === 'expense' || tx.type === 'income')) {
+                          onStartEditTransaction(tx);
+                          return;
+                        }
                         setEditingTx(tx);
                         setEditNote(tx.note);
                         setEditAmount(tx.amount.toString());

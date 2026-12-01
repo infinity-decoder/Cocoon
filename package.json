@@ -16,7 +16,8 @@
     "test:backups": "tsx --test src/infrastructure/storage/BackupArchiveService.test.ts",
     "test:benchmarks": "tsx --test src/infrastructure/database/benchmarks/highVolumePerformance.test.ts",
     "verify:secrets": "node scripts/scan-secrets.mjs",
-    "verify:pipeline": "npm run verify:secrets && npm run lint && npm run test && npm run build"
+    "verify:pipeline": "npm run verify:secrets && npm run lint && npm run test && npm run build",
+    "release:keystore": "node scripts/generate-release-keystore.mjs"
   },
   "dependencies": {
     "@capacitor-community/sqlite": "^8.1.1",

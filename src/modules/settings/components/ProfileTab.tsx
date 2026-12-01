@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
-import { User, Mail, Phone, MapPin, Camera, ArrowLeft, Check, Trash2, Save, Building2, ChevronDown, Sun, Moon, Laptop, Plus } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { User, Mail, Phone, MapPin, Camera, ArrowLeft, Check, Trash2, Save, Building2, ChevronDown, Sun, Moon, Laptop, Plus, Briefcase } from 'lucide-react';
 import { motion } from 'motion/react';
 import { PREBUILT_THEMES, useTheme } from '../../../core/theme';
 import { AppSettings } from '../../../core/types';
 import { triggerHapticFeedback } from '../../../core/utils/haptics';
+import { WorkspaceWithProfile, UpdateBusinessWorkspaceParams } from '../../../application/services/WorkspaceService';
 
 interface ProfileTabProps {
   settings: AppSettings;
@@ -30,6 +31,8 @@ interface ProfileTabProps {
   onOpenCreateBusiness?: () => void;
   activeWorkspaceName?: string;
   isBusinessMode?: boolean;
+  currentWorkspace?: WorkspaceWithProfile | null;
+  onUpdateBusiness?: (workspaceId: string, params: UpdateBusinessWorkspaceParams) => Promise<any>;
 }
 
 export default function ProfileTab({
@@ -48,9 +51,18 @@ export default function ProfileTab({
   onOpenWorkspaceSelector,
   onOpenCreateBusiness,
   activeWorkspaceName,
-  isBusinessMode
+  isBusinessMode,
+  currentWorkspace,
+  onUpdateBusiness
 }: ProfileTabProps) {
   const { theme, themeMode, setThemeMode } = useTheme();
+  const isBusinessFeatureEnabled = settings.isBusinessModeEnabled !== false;
+  const effectiveBusinessMode = Boolean(
+    isBusinessMode &&
+    isBusinessFeatureEnabled &&
+    currentWorkspace &&
+    currentWorkspace.type === 'business'
+  );
 
   const [userName, setUserName] = useState(
     settings.userName || localStorage.getItem('cocoon_username') || localStorage.getItem('finflow_username') || ''
@@ -65,6 +77,48 @@ export default function ProfileTab({
     settings.userAddress || localStorage.getItem('cocoon_user_address') || ''
   );
   const [savedFeedback, setSavedFeedback] = useState(false);
+
+  // Keep personal fields synced with authoritative settings
+  useEffect(() => {
+    setUserName(settings.userName || localStorage.getItem('cocoon_username') || localStorage.getItem('finflow_username') || '');
+    setUserEmail(settings.userEmail || localStorage.getItem('cocoon_user_email') || '');
+    setUserPhone(settings.userPhone || localStorage.getItem('cocoon_user_phone') || '');
+    setUserAddress(settings.userAddress || localStorage.getItem('cocoon_user_address') || '');
+  }, [settings.userName, settings.userEmail, settings.userPhone, settings.userAddress]);
+
+  // Business profile state (shown when a business workspace is active)
+  const [bizName, setBizName] = useState(currentWorkspace?.name || '');
+  const [bizEmail, setBizEmail] = useState(currentWorkspace?.email || '');
+  const [bizPhone, setBizPhone] = useState(currentWorkspace?.phone || '');
+  const [bizAddress, setBizAddress] = useState(currentWorkspace?.address || '');
+  const [ownerName, setOwnerName] = useState(currentWorkspace?.profile?.ownerName || '');
+  const [ownerDesignation, setOwnerDesignation] = useState(currentWorkspace?.profile?.ownerDesignation || '');
+  const [bizLogoUrl, setBizLogoUrl] = useState(currentWorkspace?.profile?.logoUrl || '');
+  const [isSavingBusiness, setIsSavingBusiness] = useState(false);
+  const [businessError, setBusinessError] = useState('');
+
+  useEffect(() => {
+    if (currentWorkspace && currentWorkspace.type === 'business') {
+      setBizName(currentWorkspace.name || '');
+      setBizEmail(currentWorkspace.email || '');
+      setBizPhone(currentWorkspace.phone || '');
+      setBizAddress(currentWorkspace.address || '');
+      setOwnerName(currentWorkspace.profile?.ownerName || '');
+      setOwnerDesignation(currentWorkspace.profile?.ownerDesignation || '');
+      setBizLogoUrl(currentWorkspace.profile?.logoUrl || '');
+      setBusinessError('');
+    }
+  }, [
+    currentWorkspace?.id,
+    currentWorkspace?.type,
+    currentWorkspace?.name,
+    currentWorkspace?.email,
+    currentWorkspace?.phone,
+    currentWorkspace?.address,
+    currentWorkspace?.profile?.ownerName,
+    currentWorkspace?.profile?.ownerDesignation,
+    currentWorkspace?.profile?.logoUrl
+  ]);
 
   // Image upload base64 converter
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -89,6 +143,40 @@ export default function ProfileTab({
     setTimeout(() => setSavedFeedback(false), 2500);
   };
 
+  const handleBizLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !currentWorkspace || !onUpdateBusiness) return;
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const base64 = reader.result as string;
+      setBizLogoUrl(base64);
+      setBusinessError('');
+      try {
+        await onUpdateBusiness(currentWorkspace.id, { logoUrl: base64 });
+        triggerHapticFeedback();
+        setSavedFeedback(true);
+        setTimeout(() => setSavedFeedback(false), 2500);
+      } catch (err: any) {
+        setBusinessError(err?.message || 'Failed to update business logo.');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveBizLogo = async () => {
+    if (!currentWorkspace || !onUpdateBusiness) return;
+    triggerHapticFeedback();
+    setBizLogoUrl('');
+    setBusinessError('');
+    try {
+      await onUpdateBusiness(currentWorkspace.id, { logoUrl: '' });
+      setSavedFeedback(true);
+      setTimeout(() => setSavedFeedback(false), 2500);
+    } catch (err: any) {
+      setBusinessError(err?.message || 'Failed to remove business logo.');
+    }
+  };
+
   const handleSaveProfile = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     triggerHapticFeedback();
@@ -107,6 +195,37 @@ export default function ProfileTab({
 
     setSavedFeedback(true);
     setTimeout(() => setSavedFeedback(false), 2500);
+  };
+
+  const handleSaveBusinessProfile = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!currentWorkspace || !onUpdateBusiness) return;
+    const trimmedName = bizName.trim();
+    if (!trimmedName) {
+      setBusinessError('Business name is required.');
+      return;
+    }
+
+    setBusinessError('');
+    setIsSavingBusiness(true);
+    triggerHapticFeedback();
+    try {
+      await onUpdateBusiness(currentWorkspace.id, {
+        name: trimmedName,
+        email: bizEmail.trim(),
+        phone: bizPhone.trim(),
+        address: bizAddress.trim(),
+        ownerName: ownerName.trim(),
+        ownerDesignation: ownerDesignation.trim(),
+        logoUrl: bizLogoUrl
+      });
+      setSavedFeedback(true);
+      setTimeout(() => setSavedFeedback(false), 2500);
+    } catch (err: any) {
+      setBusinessError(err?.message || 'Failed to save business profile.');
+    } finally {
+      setIsSavingBusiness(false);
+    }
   };
 
   return (
@@ -137,7 +256,7 @@ export default function ProfileTab({
         )}
 
         {/* Workspace Switcher Button */}
-        {(settings.isBusinessModeEnabled !== false || isBusinessMode) && onOpenWorkspaceSelector ? (
+        {isBusinessFeatureEnabled && onOpenWorkspaceSelector ? (
           <button
             type="button"
             onClick={() => {
@@ -146,13 +265,13 @@ export default function ProfileTab({
             }}
             className="px-3 py-1.5 min-h-[44px] rounded-xl border flex items-center gap-2 text-xs font-bold transition-all cursor-pointer shadow-sm active:scale-95"
             style={{
-              backgroundColor: isBusinessMode ? `${theme.primary}18` : theme.surfaceMuted,
-              borderColor: isBusinessMode ? `${theme.primary}50` : theme.borderSubtle,
-              color: isBusinessMode ? theme.primary : theme.textPrimary
+              backgroundColor: effectiveBusinessMode ? `${theme.primary}18` : theme.surfaceMuted,
+              borderColor: effectiveBusinessMode ? `${theme.primary}50` : theme.borderSubtle,
+              color: effectiveBusinessMode ? theme.primary : theme.textPrimary
             }}
             title="Switch Workspace Context"
           >
-            {isBusinessMode ? (
+            {effectiveBusinessMode ? (
               <Building2 size={15} style={{ color: theme.primary }} className="shrink-0" />
             ) : (
               <User size={15} style={{ color: theme.secondary || theme.primary }} className="shrink-0" />
@@ -172,7 +291,7 @@ export default function ProfileTab({
         )}
       </div>
 
-      {/* Visual Avatar & Profile Photo Section */}
+      {/* Visual Avatar / Business Logo Section */}
       <div 
         className="w-full p-6 rounded-[28px] border flex flex-col items-center gap-4 relative overflow-hidden shadow-lg transition-colors"
         style={{
@@ -185,7 +304,7 @@ export default function ProfileTab({
           style={{ backgroundColor: theme.primary }}
         />
 
-        {/* Large Avatar container */}
+        {/* Large Avatar / Business Logo container */}
         <div 
           className="relative group w-28 h-28 rounded-full overflow-hidden border-2 border-dashed shadow-xl flex items-center justify-center transition-colors"
           style={{
@@ -193,11 +312,19 @@ export default function ProfileTab({
             backgroundColor: theme.surfaceMuted
           }}
         >
-          {avatar ? (
-            <img src={avatar} alt="Profile Avatar" className="w-full h-full object-cover" />
+          {(effectiveBusinessMode ? bizLogoUrl : avatar) ? (
+            <img
+              src={effectiveBusinessMode ? bizLogoUrl : avatar}
+              alt={effectiveBusinessMode ? 'Business Logo' : 'Profile Avatar'}
+              className="w-full h-full object-cover"
+            />
           ) : (
             <div className="w-full h-full flex items-center justify-center" style={{ color: theme.textSecondary }}>
-              <User size={46} strokeWidth={1.5} />
+              {effectiveBusinessMode ? (
+                <Building2 size={46} strokeWidth={1.5} />
+              ) : (
+                <User size={46} strokeWidth={1.5} />
+              )}
             </div>
           )}
 
@@ -207,12 +334,17 @@ export default function ProfileTab({
             style={{ backgroundColor: theme.overlay, color: '#FFFFFF' }}
           >
             <Camera size={20} className="mb-1" style={{ color: theme.primary }} />
-            Change Photo
-            <input type="file" accept="image/*" onChange={handleAvatarChange} className="hidden" />
+            {effectiveBusinessMode ? 'Change Logo' : 'Change Photo'}
+            <input
+              type="file"
+              accept="image/*"
+              onChange={effectiveBusinessMode ? handleBizLogoChange : handleAvatarChange}
+              className="hidden"
+            />
           </label>
         </div>
 
-        {/* Avatar Action Controls */}
+        {/* Avatar / Logo Action Controls */}
         <div className="flex items-center gap-2">
           <label 
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all active:scale-95 shadow-sm border"
@@ -223,21 +355,26 @@ export default function ProfileTab({
             }}
           >
             <Camera size={14} style={{ color: theme.primary }} />
-            <span>Update Photo</span>
-            <input type="file" accept="image/*" onChange={handleAvatarChange} className="hidden" />
+            <span>{effectiveBusinessMode ? 'Update Logo' : 'Update Photo'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={effectiveBusinessMode ? handleBizLogoChange : handleAvatarChange}
+              className="hidden"
+            />
           </label>
 
-          {avatar && (
+          {(effectiveBusinessMode ? bizLogoUrl : avatar) && (
             <button
               type="button"
-              onClick={handleRemoveAvatar}
+              onClick={effectiveBusinessMode ? handleRemoveBizLogo : handleRemoveAvatar}
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all active:scale-95 shadow-sm border"
               style={{
                 backgroundColor: theme.dangerBg,
                 borderColor: `${theme.danger}40`,
                 color: theme.danger
               }}
-              title="Remove profile picture"
+              title={effectiveBusinessMode ? 'Remove business logo' : 'Remove profile picture'}
             >
               <Trash2 size={13} />
               <span>Remove</span>
@@ -247,15 +384,19 @@ export default function ProfileTab({
 
         <div className="text-center">
           <h2 className="text-base font-bold tracking-tight" style={{ color: theme.textPrimary }}>
-            {userName || 'User Profile'}
+            {effectiveBusinessMode
+              ? (bizName || currentWorkspace?.name || 'Business Profile')
+              : (userName || 'User Profile')}
           </h2>
           <span className="text-[10px] font-mono uppercase tracking-widest mt-0.5 block" style={{ color: theme.textSecondary }}>
-            Offline Encrypted Account
+            {effectiveBusinessMode
+              ? `${currentWorkspace?.profile?.businessType || 'Business'} · ${ownerDesignation ? `${ownerDesignation} · ` : ''}Workspace Account`
+              : 'Offline Encrypted Account'}
           </span>
         </div>
       </div>
 
-      {/* USER DETAILS EDITING FORM */}
+      {/* USER OR BUSINESS DETAILS EDITING FORM */}
       <div 
         className={`p-5 border flex flex-col gap-4 shadow-md ${themeRadius} text-left transition-colors`} 
         style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
@@ -270,11 +411,17 @@ export default function ProfileTab({
                 color: theme.primary
               }}
             >
-              <User size={16} />
+              {effectiveBusinessMode ? <Building2 size={16} /> : <User size={16} />}
             </div>
             <div className="flex flex-col">
-              <span className="text-sm font-bold" style={{ color: theme.textPrimary }}>Personal Information</span>
-              <span className="text-[10px]" style={{ color: theme.textSecondary }}>Username, contact & address details</span>
+              <span className="text-sm font-bold" style={{ color: theme.textPrimary }}>
+                {effectiveBusinessMode ? 'Business Profile' : 'Personal Information'}
+              </span>
+              <span className="text-[10px]" style={{ color: theme.textSecondary }}>
+                {effectiveBusinessMode
+                  ? 'Business contact & authorized representative'
+                  : 'Username, contact & address details'}
+              </span>
             </div>
           </div>
 
@@ -292,96 +439,243 @@ export default function ProfileTab({
           )}
         </div>
 
-        <form onSubmit={handleSaveProfile} className="flex flex-col gap-3.5">
-          {/* Username Field */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
-              <User size={12} style={{ color: theme.primary }} /> Full Name / Username
-            </label>
-            <input
-              type="text"
-              value={userName}
-              onChange={(e) => setUserName(e.target.value)}
-              placeholder="e.g. John Doe"
-              className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
-              style={{
-                backgroundColor: theme.inputBg,
-                borderColor: theme.inputBorder,
-                color: theme.textPrimary
-              }}
-            />
-          </div>
+        {effectiveBusinessMode ? (
+          <form onSubmit={handleSaveBusinessProfile} className="flex flex-col gap-3.5">
+            {businessError && (
+              <div
+                className="p-2.5 rounded-xl border text-xs font-medium"
+                style={{
+                  backgroundColor: theme.dangerBg,
+                  borderColor: `${theme.danger}40`,
+                  color: theme.danger
+                }}
+              >
+                {businessError}
+              </div>
+            )}
 
-          {/* Email Field */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
-              <Mail size={12} style={{ color: theme.primary }} /> Email Address
-            </label>
-            <input
-              type="email"
-              value={userEmail}
-              onChange={(e) => setUserEmail(e.target.value)}
-              placeholder="e.g. user@example.com"
-              className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
-              style={{
-                backgroundColor: theme.inputBg,
-                borderColor: theme.inputBorder,
-                color: theme.textPrimary
-              }}
-            />
-          </div>
+            {/* Business Name */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
+                <Building2 size={12} style={{ color: theme.primary }} /> Business Name
+              </label>
+              <input
+                type="text"
+                value={bizName}
+                onChange={(e) => {
+                  setBizName(e.target.value);
+                  if (businessError) setBusinessError('');
+                }}
+                placeholder="e.g. Horizon Retail Traders"
+                className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary
+                }}
+              />
+            </div>
 
-          {/* Mobile Number Field */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
-              <Phone size={12} style={{ color: theme.primary }} /> Mobile Number
-            </label>
-            <input
-              type="tel"
-              value={userPhone}
-              onChange={(e) => setUserPhone(e.target.value)}
-              placeholder="e.g. +92 300 1234567"
-              className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
-              style={{
-                backgroundColor: theme.inputBg,
-                borderColor: theme.inputBorder,
-                color: theme.textPrimary
-              }}
-            />
-          </div>
+            {/* Business Email */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
+                <Mail size={12} style={{ color: theme.primary }} /> Business Email
+              </label>
+              <input
+                type="email"
+                value={bizEmail}
+                onChange={(e) => setBizEmail(e.target.value)}
+                placeholder="e.g. accounts@business.com"
+                className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary
+                }}
+              />
+            </div>
 
-          {/* Physical Address Field */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
-              <MapPin size={12} style={{ color: theme.primary }} /> Residential / Postal Address
-            </label>
-            <input
-              type="text"
-              value={userAddress}
-              onChange={(e) => setUserAddress(e.target.value)}
-              placeholder="e.g. Apartment 4B, Central Avenue, City"
-              className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
-              style={{
-                backgroundColor: theme.inputBg,
-                borderColor: theme.inputBorder,
-                color: theme.textPrimary
-              }}
-            />
-          </div>
+            {/* Business Mobile */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
+                <Phone size={12} style={{ color: theme.primary }} /> Business Mobile
+              </label>
+              <input
+                type="tel"
+                value={bizPhone}
+                onChange={(e) => setBizPhone(e.target.value)}
+                placeholder="e.g. +92 300 1234567"
+                className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary
+                }}
+              />
+            </div>
 
-          {/* Save Profile Button */}
-          <button
-            type="submit"
-            className="mt-1 w-full py-2.5 font-bold rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md transition-all active:scale-95"
-            style={{
-              backgroundColor: theme.primary,
-              color: theme.textOnPrimary || '#FFFFFF'
-            }}
-          >
-            <Save size={14} />
-            <span>Save Profile Details</span>
-          </button>
-        </form>
+            {/* Business Address */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
+                <MapPin size={12} style={{ color: theme.primary }} /> Address
+              </label>
+              <input
+                type="text"
+                value={bizAddress}
+                onChange={(e) => setBizAddress(e.target.value)}
+                placeholder="e.g. Suite 12, Commercial Area, City"
+                className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary
+                }}
+              />
+            </div>
+
+            {/* User Full Name */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
+                <User size={12} style={{ color: theme.primary }} /> User Full Name
+              </label>
+              <input
+                type="text"
+                value={ownerName}
+                onChange={(e) => setOwnerName(e.target.value)}
+                placeholder="e.g. Muhammad Ali"
+                className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary
+                }}
+              />
+            </div>
+
+            {/* Designation */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
+                <Briefcase size={12} style={{ color: theme.primary }} /> Designation
+              </label>
+              <input
+                type="text"
+                value={ownerDesignation}
+                onChange={(e) => setOwnerDesignation(e.target.value)}
+                placeholder="e.g. Owner / Managing Director"
+                className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary
+                }}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSavingBusiness}
+              className="mt-1 w-full py-2.5 font-bold rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md transition-all active:scale-95 disabled:opacity-60"
+              style={{
+                backgroundColor: theme.primary,
+                color: theme.textOnPrimary || '#FFFFFF'
+              }}
+            >
+              <Save size={14} />
+              <span>{isSavingBusiness ? 'Saving Business Profile...' : 'Save Business Profile'}</span>
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleSaveProfile} className="flex flex-col gap-3.5">
+            {/* Username Field */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
+                <User size={12} style={{ color: theme.primary }} /> Full Name / Username
+              </label>
+              <input
+                type="text"
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                placeholder="e.g. John Doe"
+                className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary
+                }}
+              />
+            </div>
+
+            {/* Email Field */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
+                <Mail size={12} style={{ color: theme.primary }} /> Email Address
+              </label>
+              <input
+                type="email"
+                value={userEmail}
+                onChange={(e) => setUserEmail(e.target.value)}
+                placeholder="e.g. user@example.com"
+                className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary
+                }}
+              />
+            </div>
+
+            {/* Mobile Number Field */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
+                <Phone size={12} style={{ color: theme.primary }} /> Mobile Number
+              </label>
+              <input
+                type="tel"
+                value={userPhone}
+                onChange={(e) => setUserPhone(e.target.value)}
+                placeholder="e.g. +92 300 1234567"
+                className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary
+                }}
+              />
+            </div>
+
+            {/* Physical Address Field */}
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-bold flex items-center gap-1.5" style={{ color: theme.textSecondary }}>
+                <MapPin size={12} style={{ color: theme.primary }} /> Residential / Postal Address
+              </label>
+              <input
+                type="text"
+                value={userAddress}
+                onChange={(e) => setUserAddress(e.target.value)}
+                placeholder="e.g. Apartment 4B, Central Avenue, City"
+                className="rounded-xl px-3.5 py-2.5 text-xs outline-none transition-colors border"
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderColor: theme.inputBorder,
+                  color: theme.textPrimary
+                }}
+              />
+            </div>
+
+            {/* Save Profile Button */}
+            <button
+              type="submit"
+              className="mt-1 w-full py-2.5 font-bold rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md transition-all active:scale-95"
+              style={{
+                backgroundColor: theme.primary,
+                color: theme.textOnPrimary || '#FFFFFF'
+              }}
+            >
+              <Save size={14} />
+              <span>Save Profile Details</span>
+            </button>
+          </form>
+        )}
       </div>
 
       {/* APPEARANCE MODE SWITCHER (System | Light | Dark) */}
@@ -525,7 +819,7 @@ export default function ProfileTab({
       </div>
 
       {/* BUSINESS WORKSPACE & ADD BUSINESS FEATURE */}
-      {(settings.isBusinessModeEnabled !== false || isBusinessMode) && (
+      {isBusinessFeatureEnabled && (
         <div 
           className={`p-4 border flex flex-col gap-3.5 shadow-md ${themeRadius} transition-colors text-left`}
           style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}

@@ -13,6 +13,7 @@ import {
 import { AppSettings } from '../../../core/types';
 import { triggerHapticFeedback } from '../../../core/utils/haptics';
 import { backupArchiveService, RestoreInspectionReport } from '../../../infrastructure/storage/BackupArchiveService';
+import { DEFAULT_PERSONAL_WORKSPACE_ID } from '../../../infrastructure/database/migrations/002_business_workspaces_ledger_parties';
 import { useTheme } from '../../../core/theme';
 
 interface SettingsModalProps {
@@ -24,6 +25,7 @@ interface SettingsModalProps {
   onFactoryReset: () => void;
   onExportBackup: (passphrase?: string) => Promise<void> | void;
   onImportBackup: (jsonStr: string, passphrase?: string) => Promise<boolean | void> | void;
+  onDisableBusinessMode?: () => Promise<void> | void;
   themeCardBg: string;
   themeBorder: string;
   themeRadius: string;
@@ -47,6 +49,7 @@ export default function SettingsModal({
   onFactoryReset,
   onExportBackup,
   onImportBackup,
+  onDisableBusinessMode,
   themeCardBg,
   themeBorder,
   themeRadius
@@ -341,11 +344,17 @@ export default function SettingsModal({
               type="button"
               role="switch"
               aria-checked={settings.isBusinessModeEnabled !== false}
-              onClick={() => {
+              onClick={async () => {
                 triggerHapticFeedback();
                 const nextVal = !(settings.isBusinessModeEnabled !== false);
-                onChangeSettings({ isBusinessModeEnabled: nextVal });
                 localStorage.setItem('cocoon_business_mode_enabled', nextVal.toString());
+                if (!nextVal) {
+                  localStorage.setItem('cocoon_active_workspace_id', DEFAULT_PERSONAL_WORKSPACE_ID);
+                }
+                onChangeSettings({ isBusinessModeEnabled: nextVal });
+                if (!nextVal && onDisableBusinessMode) {
+                  await onDisableBusinessMode();
+                }
               }}
               className="relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0"
               style={{

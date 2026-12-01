@@ -10,8 +10,9 @@ import { Migration } from './types';
 import { migration001 } from './001_initial_personal_finance';
 import { migration002, DEFAULT_PERSONAL_WORKSPACE_ID } from './002_business_workspaces_ledger_parties';
 import { MIGRATION_REGISTRY } from './MigrationRegistry';
-import { SqliteConnectionPool } from '../sqliteConnectionPool';
+import { SqliteConnectionPool, MemoryDatabaseAdapter } from '../sqliteConnectionPool';
 import { DatabaseService } from '../DatabaseService';
+import { WorkspaceService } from '../../../application/services/WorkspaceService';
 import {
   WorkspaceRepository,
   AccountRepository,
@@ -340,5 +341,87 @@ describe('Infrastructure: Database Schema & Migration Framework', () => {
     assert.equal(arLine?.debitAmountScaled, saleAmountScaled);
     assert.equal(revLine?.creditAmountScaled, saleAmountScaled);
     assert.equal(arLine?.partyId, customer.id);
+  });
+
+  it('upgrades existing v10 database with businesses and transactions cleanly to v11 with zero data loss and persists Business Profile fields', async () => {
+    const pool = SqliteConnectionPool.getInstance();
+    const conn = await pool.getConnection(`test_upgrade_v10_v11_${Date.now()}`);
+    const migService = new MigrationService();
+
+    // Apply migrations 001 through 010
+    const pre11Migrations = MIGRATION_REGISTRY.filter(m => m.version <= 10);
+    await migService.runPendingMigrations(conn, pre11Migrations);
+
+    // Seed pre-upgrade business workspace directly (without v11 columns)
+    const now = new Date().toISOString();
+    await conn.run(
+      `INSERT INTO workspaces (id, name, type, currency_code, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ['ws_legacy_biz', 'Legacy Shop', 'business', 'PKR', 1, now, now]
+    );
+    await conn.run(
+      `INSERT INTO business_profiles (id, workspace_id, business_type, legal_name, invoice_prefix, next_invoice_sequence, is_archived, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ['bp_legacy_biz', 'ws_legacy_biz', 'retail', 'Legacy Shop', 'INV', 1, 0, now, now]
+    );
+    await conn.run(
+      `INSERT INTO transactions (id, type, amount, currency, date, note, category, wallet_id, payment_method, is_recurring)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ['tx_legacy_1', 'expense', 250, '₨', '2026-10-01T10:00:00Z', 'Existing item', 'Food', 'w-cash', 'Cash', 0]
+    );
+
+    // Run upgrade to v11
+    const upgradeSummary = await migService.runPendingMigrations(conn, [...MIGRATION_REGISTRY]);
+    assert.equal(upgradeSummary.appliedCount, 1);
+    assert.equal(upgradeSummary.latestVersion, MIGRATION_REGISTRY.length);
+
+    // Verify legacy personal & business data remained intact
+    const txRows = await conn.query<{ id: string }>('SELECT id FROM transactions WHERE id = ?', ['tx_legacy_1']);
+    assert.equal(txRows.length, 1);
+
+    // Verify Business Profile update persists all 6 fields + logo on SQLite
+    const updated = await WorkspaceService.updateBusinessWorkspace(conn, 'ws_legacy_biz', {
+      name: 'Cocoon Retail Hub',
+      email: 'billing@cocoonretail.com',
+      phone: '+92 300 5550199',
+      address: 'Plaza 7, Commercial Sector, Lahore',
+      ownerName: 'Sarah Khan',
+      ownerDesignation: 'Managing Partner',
+      logoUrl: 'data:image/png;base64,iVBORw0KGgo='
+    });
+
+    assert.equal(updated.name, 'Cocoon Retail Hub');
+    assert.equal(updated.email, 'billing@cocoonretail.com');
+    assert.equal(updated.phone, '+92 300 5550199');
+    assert.equal(updated.address, 'Plaza 7, Commercial Sector, Lahore');
+    assert.equal(updated.profile?.ownerName, 'Sarah Khan');
+    assert.equal(updated.profile?.ownerDesignation, 'Managing Partner');
+    assert.equal(updated.profile?.logoUrl, 'data:image/png;base64,iVBORw0KGgo=');
+
+    const reloaded = await WorkspaceService.getWorkspaceById(conn, 'ws_legacy_biz');
+    assert.equal(reloaded?.name, 'Cocoon Retail Hub');
+    assert.equal(reloaded?.email, 'billing@cocoonretail.com');
+    assert.equal(reloaded?.profile?.ownerName, 'Sarah Khan');
+    assert.equal(reloaded?.profile?.ownerDesignation, 'Managing Partner');
+
+    // Verify MemoryDatabaseAdapter multiline UPDATE bugfix for Business Profile updates
+    const memDb = new MemoryDatabaseAdapter();
+    await memDb.open();
+    const memWs = await WorkspaceService.createBusinessWorkspace(memDb, {
+      name: 'Memory Biz',
+      businessType: 'services'
+    });
+    const memUpdated = await WorkspaceService.updateBusinessWorkspace(memDb, memWs.id, {
+      name: 'Memory Biz Pro',
+      email: 'ops@memorybiz.io',
+      phone: '+1 555 0100',
+      address: '100 Main St',
+      ownerName: 'Alex Mercer',
+      ownerDesignation: 'Founder'
+    });
+    assert.equal(memUpdated.name, 'Memory Biz Pro');
+    assert.equal(memUpdated.email, 'ops@memorybiz.io');
+    assert.equal(memUpdated.profile?.ownerName, 'Alex Mercer');
+    assert.equal(memUpdated.profile?.ownerDesignation, 'Founder');
   });
 });

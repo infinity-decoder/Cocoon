@@ -5,6 +5,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode, useMemo } from 'react';
 import { databaseService } from '../infrastructure/database/DatabaseService';
+import { keyManagementService } from '../core/security/keyManagementService';
 import { 
   WorkspaceService, 
   WorkspaceWithProfile, 
@@ -107,6 +108,9 @@ const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefi
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [availableWorkspaces, setAvailableWorkspaces] = useState<WorkspaceWithProfile[]>([DEFAULT_PERSONAL_FALLBACK]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(() => {
+    if (localStorage.getItem('cocoon_business_mode_enabled') === 'false') {
+      return DEFAULT_PERSONAL_WORKSPACE_ID;
+    }
     return localStorage.getItem('cocoon_active_workspace_id') || DEFAULT_PERSONAL_WORKSPACE_ID;
   });
 
@@ -129,11 +133,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   // Load workspaces list from SQLite
   const refreshWorkspaces = useCallback(async () => {
+    if (keyManagementService.hasKeyEnvelope() && !keyManagementService.isSessionUnlocked()) {
+      return;
+    }
     try {
       const conn = await databaseService.getInitializedConnection();
       const list = await WorkspaceService.listWorkspaces(conn, true);
       if (list.length > 0) {
         setAvailableWorkspaces(list);
+      }
+      if (localStorage.getItem('cocoon_business_mode_enabled') === 'false') {
+        setActiveWorkspaceId(DEFAULT_PERSONAL_WORKSPACE_ID);
+        localStorage.setItem('cocoon_active_workspace_id', DEFAULT_PERSONAL_WORKSPACE_ID);
       }
     } catch (err) {
       console.warn('Workspace loading notice:', err);
@@ -153,6 +164,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   // Load scoped business data whenever active workspace changes
   const refreshBusinessData = useCallback(async () => {
+    if (keyManagementService.hasKeyEnvelope() && !keyManagementService.isSessionUnlocked()) {
+      return;
+    }
     try {
       const conn = await databaseService.getInitializedConnection();
       const [sum, pts, prods, docs, accs, xfers] = await Promise.all([

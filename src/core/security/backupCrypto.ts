@@ -48,7 +48,7 @@ export interface EncryptedBackupContainer {
 
 export const BACKUP_CONTAINER_MAGIC = 'COCOON_SECURE_BACKUP';
 export const CURRENT_BACKUP_FORMAT_VERSION = '3.0.0';
-export const CURRENT_DATABASE_SCHEMA_VERSION = 9;
+export const CURRENT_DATABASE_SCHEMA_VERSION = 11;
 export const PBKDF2_BACKUP_ITERATIONS = 100000;
 
 /**

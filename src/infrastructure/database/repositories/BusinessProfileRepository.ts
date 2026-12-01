@@ -15,6 +15,8 @@ export interface BusinessProfileRecord {
   taxIdentifier?: string | null;
   registrationNumber?: string | null;
   logoUrl?: string | null;
+  ownerName?: string | null;
+  ownerDesignation?: string | null;
   invoicePrefix: string;
   nextInvoiceSequence: number;
   settingsJson: string;
@@ -35,6 +37,8 @@ export class BusinessProfileRepository {
       tax_identifier: string | null;
       registration_number: string | null;
       logo_url: string | null;
+      owner_name: string | null;
+      owner_designation: string | null;
       invoice_prefix: string;
       next_invoice_sequence: number;
       settings_json: string;
@@ -43,7 +47,8 @@ export class BusinessProfileRepository {
       updated_at: string;
     }>(
       `SELECT id, workspace_id, business_type, legal_name, tax_identifier, registration_number,
-              logo_url, invoice_prefix, next_invoice_sequence, settings_json, is_archived, created_at, updated_at
+              logo_url, owner_name, owner_designation, invoice_prefix, next_invoice_sequence,
+              settings_json, is_archived, created_at, updated_at
        FROM business_profiles WHERE workspace_id = ? LIMIT 1`,
       [workspaceId]
     );
@@ -58,6 +63,8 @@ export class BusinessProfileRepository {
       taxIdentifier: r.tax_identifier,
       registrationNumber: r.registration_number,
       logoUrl: r.logo_url,
+      ownerName: r.owner_name ?? null,
+      ownerDesignation: r.owner_designation ?? null,
       invoicePrefix: r.invoice_prefix,
       nextInvoiceSequence: Number(r.next_invoice_sequence),
       settingsJson: r.settings_json,
@@ -80,8 +87,9 @@ export class BusinessProfileRepository {
     await this.conn.run(
       `INSERT INTO business_profiles (
         id, workspace_id, business_type, legal_name, tax_identifier, registration_number,
-        logo_url, invoice_prefix, next_invoice_sequence, settings_json, is_archived, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        logo_url, owner_name, owner_designation, invoice_prefix, next_invoice_sequence,
+        settings_json, is_archived, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         created.id,
         created.workspaceId,
@@ -90,6 +98,8 @@ export class BusinessProfileRepository {
         created.taxIdentifier || null,
         created.registrationNumber || null,
         created.logoUrl || null,
+        created.ownerName || null,
+        created.ownerDesignation || null,
         created.invoicePrefix,
         created.nextInvoiceSequence,
         created.settingsJson || '{}',
@@ -105,7 +115,20 @@ export class BusinessProfileRepository {
   public async update(workspaceId: string, updates: Partial<BusinessProfileRecord>): Promise<BusinessProfileRecord> {
     const existing = await this.findByWorkspaceId(workspaceId);
     if (!existing) {
-      throw new Error(`Business profile for workspace ${workspaceId} not found.`);
+      return await this.create({
+        workspaceId,
+        businessType: updates.businessType || 'general',
+        legalName: updates.legalName ?? null,
+        taxIdentifier: updates.taxIdentifier ?? null,
+        registrationNumber: updates.registrationNumber ?? null,
+        logoUrl: updates.logoUrl ?? null,
+        ownerName: updates.ownerName ?? null,
+        ownerDesignation: updates.ownerDesignation ?? null,
+        invoicePrefix: updates.invoicePrefix || 'INV',
+        nextInvoiceSequence: updates.nextInvoiceSequence ?? 1,
+        settingsJson: updates.settingsJson || '{}',
+        isArchived: updates.isArchived ?? false
+      });
     }
 
     const updated: BusinessProfileRecord = {
@@ -117,8 +140,8 @@ export class BusinessProfileRepository {
     await this.conn.run(
       `UPDATE business_profiles SET
         business_type = ?, legal_name = ?, tax_identifier = ?, registration_number = ?,
-        logo_url = ?, invoice_prefix = ?, next_invoice_sequence = ?, settings_json = ?,
-        is_archived = ?, updated_at = ?
+        logo_url = ?, owner_name = ?, owner_designation = ?, invoice_prefix = ?,
+        next_invoice_sequence = ?, settings_json = ?, is_archived = ?, updated_at = ?
        WHERE workspace_id = ?`,
       [
         updated.businessType,
@@ -126,6 +149,8 @@ export class BusinessProfileRepository {
         updated.taxIdentifier || null,
         updated.registrationNumber || null,
         updated.logoUrl || null,
+        updated.ownerName || null,
+        updated.ownerDesignation || null,
         updated.invoicePrefix,
         updated.nextInvoiceSequence,
         updated.settingsJson,

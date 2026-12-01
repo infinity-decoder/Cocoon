@@ -7,7 +7,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Building2, Users, Package, FileText, 
-  ArrowLeft, Plus, Archive, ShieldCheck, 
+  Plus, Archive, ShieldCheck, 
   ChevronRight, BookOpen, AlertCircle, ShoppingBag, 
   Truck, ArrowUpRight, ArrowDownLeft, CreditCard,
   RotateCcw, Search, Filter, CheckCircle2,
@@ -61,8 +61,8 @@ interface BusinessDashboardTabProps {
   accounts: AccountRecord[];
   currencySymbol: string;
   theme: AppTheme;
-  onReturnToPersonal: () => void;
-  onOpenWorkspaceSelector: () => void;
+  onReturnToPersonal?: () => void;
+  onOpenWorkspaceSelector?: () => void;
   onOpenCreateParty: () => void;
   onOpenCreateProduct: () => void;
   onOpenCreateDocument: () => void;
@@ -130,8 +130,12 @@ export function BusinessDashboardTab({
       >
         <div className="flex justify-between items-start">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-blue-500/20 text-blue-400 border border-blue-500/30 flex items-center justify-center font-bold">
-              <Building2 size={24} />
+            <div className="w-12 h-12 rounded-2xl bg-blue-500/20 text-blue-400 border border-blue-500/30 flex items-center justify-center font-bold overflow-hidden shrink-0">
+              {workspace.profile?.logoUrl ? (
+                <img src={workspace.profile.logoUrl} alt={workspace.name} className="w-full h-full object-cover" />
+              ) : (
+                <Building2 size={24} />
+              )}
             </div>
             <div className="flex flex-col">
               <span className="text-[10px] font-mono tracking-widest text-blue-500 font-bold uppercase">
@@ -153,39 +157,6 @@ export function BusinessDashboardTab({
               </div>
             </div>
           </div>
-
-          <button
-            onClick={() => {
-              triggerHapticFeedback();
-              onOpenWorkspaceSelector();
-            }}
-            className="px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer"
-            style={{
-              backgroundColor: theme.surfaceMuted,
-              borderColor: theme.borderSubtle,
-              color: theme.textPrimary
-            }}
-          >
-            Switch
-          </button>
-        </div>
-
-        {/* Quick Return to Personal Finance Barrier */}
-        <div className="pt-2 border-t flex items-center justify-between" style={{ borderColor: theme.borderSubtle }}>
-          <button
-            onClick={() => {
-              triggerHapticFeedback();
-              onReturnToPersonal();
-            }}
-            className="flex items-center gap-2 text-xs font-bold text-emerald-500 hover:opacity-80 cursor-pointer"
-          >
-            <ArrowLeft size={14} />
-            Return to Personal Finance
-          </button>
-
-          <span className="text-[10px] font-mono" style={{ color: theme.textMuted }}>
-            ID: {workspace.id.slice(0, 16)}...
-          </span>
         </div>
       </div>
 

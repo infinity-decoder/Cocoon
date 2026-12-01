@@ -14,6 +14,7 @@ import { migration007 } from './007_purchases_orders_receipts_bills';
 import { migration008 } from './008_sales_pos_returns_idempotency';
 import { migration009 } from './009_security_audit_trail_and_actor_permissions';
 import { migration010 } from './010_high_volume_indexing_and_keyset';
+import { migration011 } from './011_business_profile_contact_fields';
 
 /**
  * Immutable, ordered registry of database migrations.
@@ -30,7 +31,8 @@ export const MIGRATION_REGISTRY: readonly Migration[] = Object.freeze([
   migration007,
   migration008,
   migration009,
-  migration010
+  migration010,
+  migration011
 ]);
 
 export function getMigrationByVersion(version: number): Migration | undefined {

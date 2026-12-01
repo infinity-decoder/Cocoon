@@ -77,17 +77,6 @@ export function useAppState() {
     }
   }, []);
 
-  // Bootstrap SQLite database and zero-loss migration on initial mount
-  useEffect(() => {
-    initDatabaseAndMigrate()
-      .then(migratedState => {
-        setState(migratedState);
-      })
-      .catch(err => {
-        console.warn('SQLite initialization and migration runner notice:', err);
-      });
-  }, []);
-
   // 3. Cryptographic Passcode security lock barrier
   const [isLocked, setIsLocked] = useState<boolean>(() => {
     return (
@@ -100,6 +89,18 @@ export function useAppState() {
   const [enteredPin, setEnteredPin] = useState<string>('');
   const [lockoutSeconds, setLockoutSeconds] = useState<number>(() => securityLockoutService.getStatus().remainingSeconds);
   const [lockError, setLockError] = useState<string>('');
+
+  // Bootstrap SQLite database and zero-loss migration once session is unlocked
+  useEffect(() => {
+    if (isLocked) return;
+    initDatabaseAndMigrate()
+      .then(migratedState => {
+        setState(migratedState);
+      })
+      .catch(err => {
+        console.warn('SQLite initialization and migration runner notice:', err);
+      });
+  }, [isLocked]);
 
   // Lockout countdown timer
   useEffect(() => {
@@ -250,6 +251,8 @@ export function useAppState() {
   // 8. Modals and Overlays
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
   const [txModalType, setTxModalType] = useState<'income' | 'expense' | 'transfer'>('expense');
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [editReturnTab, setEditReturnTab] = useState<number>(1);
   const [isBudgetOpen, setIsBudgetOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false);
@@ -257,6 +260,30 @@ export function useAppState() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isRadialOpen, setIsRadialOpen] = useState(false);
+
+  const startEditTransaction = useCallback((tx: Transaction, returnTab?: number) => {
+    triggerHapticFeedback();
+    setEditingTransaction(tx);
+    setEditReturnTab(returnTab ?? activeTab);
+    setIsRadialOpen(false);
+    setActiveTab(tx.type === 'income' ? 7 : 6);
+  }, [activeTab]);
+
+  const cancelEditTransaction = useCallback(() => {
+    const targetTab = editingTransaction ? editReturnTab : 0;
+    setEditingTransaction(null);
+    setActiveTab(targetTab);
+  }, [editingTransaction, editReturnTab]);
+
+  const finishEditTransaction = useCallback(() => {
+    const targetTab = editReturnTab;
+    setEditingTransaction(null);
+    setActiveTab(targetTab);
+  }, [editReturnTab]);
+
+  const clearEditTransaction = useCallback(() => {
+    setEditingTransaction(null);
+  }, []);
 
   // 9. In-app alerts & toast banner
   const [activeAlert, setActiveAlert] = useState<{ title: string; desc: string } | null>(null);
@@ -459,7 +486,9 @@ export function useAppState() {
         return w;
       });
 
-      const updatedTransactions = [createdTx, ...state.transactions];
+      const updatedTransactions = [createdTx, ...state.transactions].sort(
+        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+      );
       setState(prev => ({
         ...prev,
         transactions: updatedTransactions,
@@ -545,25 +574,45 @@ export function useAppState() {
       const conn = await databaseService.getInitializedConnection();
       const updatedTx = await PersonalFinanceService.editTransaction(conn, {
         id,
-        amount: updatedData.amount,
-        note: updatedData.note,
-        category: updatedData.category,
-        subCategory: updatedData.subCategory,
-        date: updatedData.date,
-        paymentMethod: updatedData.paymentMethod
+        ...(updatedData.amount !== undefined ? { amount: updatedData.amount } : {}),
+        ...(updatedData.note !== undefined ? { note: updatedData.note } : {}),
+        ...(updatedData.category !== undefined ? { category: updatedData.category } : {}),
+        ...('subCategory' in updatedData ? { subCategory: updatedData.subCategory } : {}),
+        ...(updatedData.date !== undefined ? { date: updatedData.date } : {}),
+        ...(updatedData.paymentMethod !== undefined ? { paymentMethod: updatedData.paymentMethod } : {}),
+        ...(updatedData.walletId !== undefined ? { walletId: updatedData.walletId } : {}),
+        ...('attachment' in updatedData ? { attachment: updatedData.attachment } : {})
       });
 
       setState(prev => {
         const oldTx = prev.transactions.find(t => t.id === id);
-        const diff = (updatedTx.amount || 0) - (oldTx?.amount || 0);
+        const oldAmt = oldTx?.amount || 0;
+        const newAmt = updatedTx.amount || 0;
+        const diff = newAmt - oldAmt;
+        const walletChanged = Boolean(oldTx && updatedTx.walletId && updatedTx.walletId !== oldTx.walletId && oldTx.type !== 'transfer');
 
         const updatedWallets = prev.wallets.map(w => {
-          if (diff !== 0 && oldTx && w.id === oldTx.walletId) {
-            const isIncome = oldTx.type === 'income' || oldTx.type === 'savings_withdraw';
-            return {
-              ...w,
-              balance: isIncome ? w.balance + diff : w.balance - diff
-            };
+          if (!oldTx) return w;
+          const isIncome = oldTx.type === 'income' || oldTx.type === 'savings_withdraw';
+          if (walletChanged) {
+            if (w.id === oldTx.walletId) {
+              return { ...w, balance: isIncome ? w.balance - oldAmt : w.balance + oldAmt };
+            }
+            if (w.id === updatedTx.walletId) {
+              return { ...w, balance: isIncome ? w.balance + newAmt : w.balance - newAmt };
+            }
+            return w;
+          }
+          if (diff !== 0) {
+            if (oldTx.type === 'transfer') {
+              if (w.id === oldTx.walletId) return { ...w, balance: w.balance - diff };
+              if (w.id === oldTx.toWalletId) return { ...w, balance: w.balance + diff };
+            } else if (w.id === oldTx.walletId) {
+              return {
+                ...w,
+                balance: isIncome ? w.balance + diff : w.balance - diff
+              };
+            }
           }
           return w;
         });
@@ -571,7 +620,9 @@ export function useAppState() {
         return {
           ...prev,
           wallets: updatedWallets,
-          transactions: prev.transactions.map(t => t.id === id ? { ...t, ...updatedTx } : t)
+          transactions: prev.transactions
+            .map(t => t.id === id ? updatedTx : t)
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
         };
       });
     } catch (err: any) {
@@ -1066,6 +1117,11 @@ export function useAppState() {
     setIsTxModalOpen,
     txModalType,
     setTxModalType,
+    editingTransaction,
+    startEditTransaction,
+    cancelEditTransaction,
+    finishEditTransaction,
+    clearEditTransaction,
     isBudgetOpen,
     setIsBudgetOpen,
     isSidebarOpen,

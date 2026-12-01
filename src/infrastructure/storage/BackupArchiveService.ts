@@ -55,6 +55,7 @@ export interface BackupArchiveManifest {
 
 export interface EnterpriseTablesSnapshot {
   workspaces?: any[];
+  businessProfiles?: any[];
   accounts?: any[];
   paymentTerms?: any[];
   parties?: any[];
@@ -155,6 +156,7 @@ export class BackupArchiveService {
 
     const tableNames = [
       'workspaces',
+      'business_profiles',
       'accounts',
       'payment_terms',
       'parties',
@@ -668,9 +670,51 @@ export class BackupArchiveService {
               const allowedTypes = ['personal', 'business', 'enterprise'];
               const wsType = allowedTypes.includes(ws.type) ? ws.type : 'business';
               await conn.run(
-                `INSERT OR REPLACE INTO workspaces (id, name, type, currency_code, is_active, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-                [ws.id, ws.name, wsType, ws.currency_code, ws.is_active, ws.created_at, ws.updated_at]
+                `INSERT OR REPLACE INTO workspaces (id, name, type, currency_code, tax_id, address, phone, email, is_active, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                  ws.id,
+                  ws.name,
+                  wsType,
+                  ws.currency_code,
+                  ws.tax_id ?? null,
+                  ws.address ?? null,
+                  ws.phone ?? null,
+                  ws.email ?? null,
+                  ws.is_active,
+                  ws.created_at,
+                  ws.updated_at
+                ]
+              );
+            }
+          }
+
+          // Restore business profiles
+          if (bundle.enterprise.businessProfiles && Array.isArray(bundle.enterprise.businessProfiles)) {
+            for (const bp of bundle.enterprise.businessProfiles) {
+              await conn.run(
+                `INSERT OR REPLACE INTO business_profiles (
+                  id, workspace_id, business_type, legal_name, tax_identifier, registration_number,
+                  logo_url, owner_name, owner_designation, invoice_prefix, next_invoice_sequence,
+                  settings_json, is_archived, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                  bp.id,
+                  bp.workspace_id,
+                  bp.business_type ?? 'general',
+                  bp.legal_name ?? null,
+                  bp.tax_identifier ?? null,
+                  bp.registration_number ?? null,
+                  bp.logo_url ?? null,
+                  bp.owner_name ?? null,
+                  bp.owner_designation ?? null,
+                  bp.invoice_prefix ?? 'INV',
+                  bp.next_invoice_sequence ?? 1,
+                  bp.settings_json ?? '{}',
+                  bp.is_archived ?? 0,
+                  bp.created_at || new Date().toISOString(),
+                  bp.updated_at || new Date().toISOString()
+                ]
               );
             }
           }
